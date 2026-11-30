@@ -492,6 +492,9 @@ class AttendanceReportController extends Controller
      */
     public function exportPdf(Request $request)
     {
+        @ini_set('memory_limit', '512M');
+        @set_time_limit(120);
+
         $type = $request->input('type', 'monthly'); // 'monthly' | 'daily'
         $currentMonth = $request->input('month', Carbon::today()->format('Y-m'));
         $date = $request->input('date', Carbon::today()->format('Y-m-d'));
@@ -581,7 +584,7 @@ class AttendanceReportController extends Controller
 
             $formattedDate = Carbon::parse($date)->locale('id')->isoFormat('dddd, D MMMM Y');
 
-            $pdf = Pdf::setOptions(['isHtml5ParserEnabled' => true, 'isRemoteEnabled' => true], true)
+            $pdf = Pdf::setOptions(['isHtml5ParserEnabled' => true, 'isRemoteEnabled' => false])
                 ->loadView('pdf.attendance-daily', [
                     'dailyReportData'     => $dailyReportData,
                     'formattedDate'       => $formattedDate,
@@ -603,11 +606,13 @@ class AttendanceReportController extends Controller
         $daysList = [];
         $specialSchedulesList = [];
 
+        $holidayMap = \App\Models\Holiday::getActiveDatesMap();
         for ($d = 1; $d <= $daysInMonth; $d++) {
             $dateObj = Carbon::parse($currentMonth . '-' . str_pad($d, 2, '0', STR_PAD_LEFT));
             $isWeekend = $dateObj->isWeekend();
             $isPastOrToday = ($d <= $effectiveEndDay);
             $targetDateStr = $dateObj->format('Y-m-d');
+            $isHoliday = isset($holidayMap[$targetDateStr]);
 
             $matchedSpecial = $activeSpecialSchedules->first(function ($s) use ($targetDateStr) {
                 $start = $s->start_date ? $s->start_date->format('Y-m-d') : null;
@@ -615,7 +620,7 @@ class AttendanceReportController extends Controller
                 return $start && $end && $targetDateStr >= $start && $targetDateStr <= $end;
             });
 
-            if (!$isWeekend && $isPastOrToday) {
+            if (!$isWeekend && !$isHoliday && $isPastOrToday) {
                 $workdaysCount++;
             }
 
@@ -632,6 +637,8 @@ class AttendanceReportController extends Controller
                 'date'                   => $targetDateStr,
                 'day_name'               => $dateObj->locale('id')->isoFormat('dd'),
                 'is_weekend'             => $isWeekend,
+                'is_holiday'             => $isHoliday,
+                'holiday_name'           => $holidayMap[$targetDateStr] ?? null,
                 'is_today'               => $dateObj->isToday(),
                 'is_special'             => (bool) $matchedSpecial,
                 'special_name'           => $matchedSpecial?->name,
@@ -730,7 +737,7 @@ class AttendanceReportController extends Controller
 
         $monthName = $monthCarbon->locale('id')->isoFormat('MMMM Y');
 
-        $pdf = Pdf::setOptions(['isHtml5ParserEnabled' => true, 'isRemoteEnabled' => true], true)
+        $pdf = Pdf::setOptions(['isHtml5ParserEnabled' => true, 'isRemoteEnabled' => false])
             ->loadView('pdf.attendance-monthly', [
                 'monthlyReportData'    => $monthlyReportData,
                 'daysList'             => $daysList,

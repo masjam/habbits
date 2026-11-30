@@ -184,4 +184,15 @@ class HolidayAndSpecialScheduleTest extends TestCase
         $this->assertTrue($schedBAll['is_special'] ?? false);
         $this->assertFalse($schedBAll['is_off_day']);
     }
+
+    public function test_admin_can_export_attendance_pdf_monthly_and_daily(): void
+    {
+        $this->actingAs($this->admin)
+            ->get(route('admin.attendance.export-pdf', ['type' => 'monthly', 'month' => '2026-11']))
+            ->assertOk();
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.attendance.export-pdf', ['type' => 'daily', 'date' => '2026-11-30']))
+            ->assertOk();
+    }
 }
