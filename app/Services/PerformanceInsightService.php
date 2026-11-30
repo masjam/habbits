@@ -177,9 +177,10 @@ class PerformanceInsightService
             return 0;
         }
 
+        $holidayMap = \App\Models\Holiday::getActiveDatesMap();
         $days = 0;
         foreach (CarbonPeriod::create($start->copy()->startOfDay(), $end->copy()->startOfDay()) as $day) {
-            if (!$day->isWeekend()) {
+            if (\App\Models\Holiday::isEffectiveWorkday($day, $holidayMap)) {
                 $days++;
             }
         }

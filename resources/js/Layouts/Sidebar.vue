@@ -569,6 +569,14 @@ const rawMenuGroups = computed(() => [
                 activeRoutes: ['admin.special-schedules.index'],
                 roles: ['admin', 'superadmin'],
             },
+            {
+                key: 'hari-libur',
+                label: 'Hari Libur Nasional & Instansi',
+                icon: IconJadwalKhusus,
+                route: 'admin.holidays.index',
+                activeRoutes: ['admin.holidays.*'],
+                roles: ['admin', 'superadmin'],
+            },
         ],
     },
     {

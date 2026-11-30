@@ -79,6 +79,7 @@ class AttendanceReportController extends Controller
         $effectiveEndDay = $isCurrentMonth ? $today->day : $daysInMonth;
 
         $activeSpecialSchedules = SpecialSchedule::getActiveCached();
+        $holidayMap = \App\Models\Holiday::getActiveDatesMap();
 
         $workdaysCount = 0;
         $daysList = [];
@@ -87,6 +88,7 @@ class AttendanceReportController extends Controller
             $isWeekend = $dateObj->isWeekend();
             $isPastOrToday = ($d <= $effectiveEndDay);
             $targetDateStr = $dateObj->format('Y-m-d');
+            $isHoliday = isset($holidayMap[$targetDateStr]);
 
             // Cek apakah tanggal ini masuk dalam rentang jadwal khusus yang aktif
             $matchedSpecial = $activeSpecialSchedules->first(function ($s) use ($targetDateStr) {
@@ -95,7 +97,7 @@ class AttendanceReportController extends Controller
                 return $start && $end && $targetDateStr >= $start && $targetDateStr <= $end;
             });
             
-            if (!$isWeekend && $isPastOrToday) {
+            if (!$isWeekend && !$isHoliday && $isPastOrToday) {
                 $workdaysCount++;
             }
 
@@ -111,6 +113,8 @@ class AttendanceReportController extends Controller
                 'date'                   => $targetDateStr,
                 'day_name'               => $dateObj->locale('id')->isoFormat('dd'),
                 'is_weekend'             => $isWeekend,
+                'is_holiday'             => $isHoliday,
+                'holiday_name'           => $holidayMap[$targetDateStr] ?? null,
                 'is_today'               => $dateObj->isToday(),
                 'is_future'              => $isCurrentMonth && ($d > $today->day),
                 'is_special'             => (bool) $matchedSpecial,

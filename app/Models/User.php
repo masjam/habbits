@@ -266,10 +266,13 @@ class User extends Authenticatable
         $globalTolSetting = Setting::get('presensi_late_tolerance');
         $globalTol = ($globalTolSetting !== null && $globalTolSetting !== '') ? (int)$globalTolSetting : 15;
 
-        // 0. Cek apakah ada jadwal khusus (Special Schedule)
+        // 0. Cek apakah ada jadwal khusus (Special Schedule) yang berlaku untuk pegawai ini
         $targetDateStr = $targetDate->format('Y-m-d');
         $specialSchedule = SpecialSchedule::getActiveCached()
             ->first(function ($s) use ($targetDateStr) {
+                if (!$s->appliesToUser($this->id)) {
+                    return false;
+                }
                 $start = is_string($s->start_date) ? substr($s->start_date, 0, 10) : $s->start_date->format('Y-m-d');
                 $end = is_string($s->end_date) ? substr($s->end_date, 0, 10) : $s->end_date->format('Y-m-d');
                 return $start <= $targetDateStr && $end >= $targetDateStr;
@@ -289,9 +292,29 @@ class User extends Authenticatable
                 'is_special'     => true,
                 'special_name'   => $specialSchedule->name,
                 'is_off_day'     => false,
+                'is_holiday'     => false,
+                'holiday_name'   => null,
                 'latitude'       => $specialSchedule->latitude,
                 'longitude'      => $specialSchedule->longitude,
                 'radius'         => $specialSchedule->radius,
+            ];
+        }
+
+        // Cek apakah tanggal ini merupakan hari libur nasional/manual
+        $holidayMap = Holiday::getActiveDatesMap();
+        if (isset($holidayMap[$targetDateStr])) {
+            $globalStart = Setting::get('presensi_work_start') ?: '07:00';
+            $globalEnd   = Setting::get('presensi_work_end') ?: '15:00';
+
+            return [
+                'work_start'     => $this->work_start ?: $globalStart,
+                'work_end'       => $this->work_end ?: $globalEnd,
+                'late_tolerance' => $this->late_tolerance !== null ? (int) $this->late_tolerance : $globalTol,
+                'is_custom'      => false,
+                'is_piket'       => false,
+                'is_off_day'     => true,
+                'is_holiday'     => true,
+                'holiday_name'   => $holidayMap[$targetDateStr],
             ];
         }
 

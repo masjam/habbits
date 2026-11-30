@@ -1,5 +1,5 @@
 <script setup>
-import { ref, nextTick, watch } from 'vue';
+import { computed, ref, nextTick, watch } from 'vue';
 import { Head, useForm, Link, router } from '@inertiajs/vue3';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue';
 import { useToast } from '@/Composables/useToast';
@@ -8,11 +8,23 @@ import 'leaflet/dist/leaflet.css';
 
 const props = defineProps({
     schedules: { type: Array, default: () => [] },
+    employees: { type: Array, default: () => [] },
 });
 
 const toast = useToast();
 const isModalOpen = ref(false);
 const isEditMode = ref(false);
+const employeeSearch = ref('');
+
+const filteredEmployees = computed(() => {
+    const q = employeeSearch.value.trim().toLowerCase();
+    if (!q) return props.employees;
+    return props.employees.filter((e) =>
+        (e.name || '').toLowerCase().includes(q) ||
+        (e.divisi || '').toLowerCase().includes(q) ||
+        (e.nip || '').toLowerCase().includes(q)
+    );
+});
 
 const form = useForm({
     id: null,
@@ -28,6 +40,8 @@ const form = useForm({
     longitude: '',
     radius: 100,
     is_active: true,
+    target_type: 'all',
+    user_ids: [],
 });
 
 const openModal = (schedule = null) => {
@@ -49,13 +63,18 @@ const openModal = (schedule = null) => {
         form.longitude = schedule.longitude ?? '';
         form.radius = schedule.radius ?? 100;
         form.is_active = Boolean(schedule.is_active);
+        form.target_type = schedule.target_type === 'selected' ? 'selected' : 'all';
+        form.user_ids = Array.isArray(schedule.users) ? schedule.users.map((u) => u.id) : [];
     } else {
         form.reset();
         form.id = null;
         form.late_tolerance = 0;
         form.radius = 100;
         form.is_active = true;
+        form.target_type = 'all';
+        form.user_ids = [];
     }
+    employeeSearch.value = '';
     isModalOpen.value = true;
     nextTick(() => {
         initMap();
@@ -282,7 +301,17 @@ const deleteSchedule = (id) => {
                                 class="hover:bg-slate-50/50 dark:hover:bg-slate-800/30 transition-colors"
                             >
                                 <td class="px-6 py-4 font-bold text-slate-800 dark:text-slate-200">
-                                    {{ sched.name }}
+                                    <div>{{ sched.name }}</div>
+                                    <div class="mt-1">
+                                        <span
+                                            class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold"
+                                            :class="sched.target_type === 'selected'
+                                                ? 'bg-sky-100 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300'
+                                                : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'"
+                                        >
+                                            {{ sched.target_type === 'selected' ? `${sched.users?.length || 0} Pegawai Terpilih` : 'Semua Pegawai' }}
+                                        </span>
+                                    </div>
                                 </td>
                                 <td class="px-6 py-4 font-medium text-slate-600 dark:text-slate-300">
                                     {{ sched.start_date.split('T')[0] }} s/d {{ sched.end_date.split('T')[0] }}
@@ -438,6 +467,66 @@ const deleteSchedule = (id) => {
                             <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
                             Klik pada peta atau geser pin untuk menentukan koordinat secara otomatis.
                         </p>
+                    </div>
+
+                    <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/80 dark:border-slate-700/80 space-y-3">
+                        <div>
+                            <div class="text-xs font-black text-slate-800 dark:text-slate-200">Pegawai yang Harus Masuk</div>
+                            <p class="text-[11px] text-slate-500 dark:text-slate-400">Pilih apakah jadwal khusus berlaku untuk semua pegawai atau hanya pegawai tertentu.</p>
+                        </div>
+                        <div class="flex flex-wrap gap-3">
+                            <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
+                                <input type="radio" value="all" v-model="form.target_type" class="text-emerald-600 focus:ring-emerald-500" />
+                                <span>Semua Pegawai (All)</span>
+                            </label>
+                            <label class="inline-flex items-center gap-2 text-xs font-bold text-slate-700 dark:text-slate-200 cursor-pointer">
+                                <input type="radio" value="selected" v-model="form.target_type" class="text-emerald-600 focus:ring-emerald-500" />
+                                <span>Pilih Pegawai Tertentu ({{ form.user_ids.length }})</span>
+                            </label>
+                        </div>
+                        <div v-if="form.target_type === 'selected'" class="space-y-2">
+                            <div class="flex items-center gap-2">
+                                <input
+                                    type="text"
+                                    v-model="employeeSearch"
+                                    placeholder="Cari nama, NIP, atau divisi..."
+                                    class="flex-1 text-xs rounded-xl border border-theme bg-white dark:bg-slate-900 px-3 py-1.5 text-slate-800 dark:text-slate-100"
+                                />
+                                <button
+                                    type="button"
+                                    @click="form.user_ids = employees.map((e) => e.id)"
+                                    class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 cursor-pointer"
+                                >
+                                    Pilih Semua
+                                </button>
+                                <button
+                                    type="button"
+                                    @click="form.user_ids = []"
+                                    class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-slate-200/70 dark:bg-slate-700 text-slate-700 dark:text-slate-200 cursor-pointer"
+                                >
+                                    Reset
+                                </button>
+                            </div>
+                            <div class="max-h-44 overflow-y-auto rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 divide-y divide-slate-100 dark:divide-slate-800">
+                                <label
+                                    v-for="emp in filteredEmployees"
+                                    :key="emp.id"
+                                    class="flex items-center gap-2.5 px-3 py-2 text-xs hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        :value="emp.id"
+                                        v-model="form.user_ids"
+                                        class="w-4 h-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                                    />
+                                    <span class="font-semibold text-slate-800 dark:text-slate-200 truncate">{{ emp.name }}</span>
+                                    <span class="ml-auto text-[11px] text-slate-400 shrink-0">{{ emp.divisi || '-' }}</span>
+                                </label>
+                                <div v-if="filteredEmployees.length === 0" class="px-3 py-4 text-center text-xs text-slate-400">
+                                    Pegawai tidak ditemukan.
+                                </div>
+                            </div>
+                        </div>
                     </div>
 
                     <div class="flex items-center mt-2">

@@ -4,24 +4,40 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\SpecialSchedule;
+use App\Models\User;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 
 class SpecialScheduleController extends Controller
 {
     public function index()
     {
-        $schedules = SpecialSchedule::orderBy('start_date', 'desc')->get();
+        $schedules = SpecialSchedule::with('users:id,name,nip,divisi')
+            ->orderBy('start_date', 'desc')
+            ->get();
+
+        $employees = User::whereIn('id', User::getNonAdminUserIds())
+            ->orderBy('name')
+            ->get(['id', 'name', 'nip', 'divisi']);
+
         return Inertia::render('Admin/SpecialSchedules/Index', [
-            'schedules' => $schedules
+            'schedules' => $schedules,
+            'employees' => $employees,
         ]);
     }
 
     public function store(Request $request)
     {
         $validated = $this->validateSchedule($request);
+        $userIds = $validated['user_ids'] ?? [];
+        unset($validated['user_ids']);
 
-        SpecialSchedule::create($validated);
+        DB::transaction(function () use ($validated, $userIds) {
+            $schedule = SpecialSchedule::create($validated);
+            $schedule->users()->sync(($validated['target_type'] ?? 'all') === 'selected' ? $userIds : []);
+        });
+        SpecialSchedule::clearCache();
 
         return redirect()->back()->with('success', 'Jadwal khusus berhasil ditambahkan.');
     }
@@ -29,8 +45,14 @@ class SpecialScheduleController extends Controller
     public function update(Request $request, SpecialSchedule $specialSchedule)
     {
         $validated = $this->validateSchedule($request);
+        $userIds = $validated['user_ids'] ?? [];
+        unset($validated['user_ids']);
 
-        $specialSchedule->update($validated);
+        DB::transaction(function () use ($specialSchedule, $validated, $userIds) {
+            $specialSchedule->update($validated);
+            $specialSchedule->users()->sync(($validated['target_type'] ?? 'all') === 'selected' ? $userIds : []);
+        });
+        SpecialSchedule::clearCache();
 
         return redirect()->back()->with('success', 'Jadwal khusus berhasil diperbarui.');
     }
@@ -56,6 +78,9 @@ class SpecialScheduleController extends Controller
             'longitude' => 'nullable|string',
             'radius' => 'nullable|integer|min:10',
             'is_active' => 'boolean',
+            'target_type' => 'required|in:all,selected',
+            'user_ids' => 'nullable|array',
+            'user_ids.*' => 'integer|exists:users,id',
         ]);
     }
 

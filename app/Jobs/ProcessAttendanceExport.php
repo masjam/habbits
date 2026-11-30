@@ -171,10 +171,11 @@ class ProcessAttendanceExport implements ShouldQueue
         $isCurrentMonth = ($today->format('Y-m') === $currentMonth);
         $effectiveEndDay = $isCurrentMonth ? $today->day : $daysInMonth;
 
+        $holidayMap = \App\Models\Holiday::getActiveDatesMap();
         $workdaysCount = 0;
         for ($d = 1; $d <= $daysInMonth; $d++) {
             $dateObj = \Carbon\Carbon::parse($currentMonth . '-' . str_pad($d, 2, '0', STR_PAD_LEFT));
-            if (!$dateObj->isWeekend() && $d <= $effectiveEndDay) {
+            if (\App\Models\Holiday::isEffectiveWorkday($dateObj, $holidayMap) && $d <= $effectiveEndDay) {
                 $workdaysCount++;
             }
         }

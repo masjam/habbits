@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Traits\HasUuid;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Facades\Cache;
 
 class SpecialSchedule extends Model
@@ -23,6 +24,7 @@ class SpecialSchedule extends Model
         'longitude',
         'radius',
         'is_active',
+        'target_type',
     ];
 
     protected $casts = [
@@ -44,18 +46,46 @@ class SpecialSchedule extends Model
         });
     }
 
+    public function users(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'special_schedule_user');
+    }
+
+    public function appliesToUser(int $userId): bool
+    {
+        if (($this->target_type ?? 'all') !== 'selected') {
+            return true;
+        }
+
+        $ids = $this->target_user_ids ?? $this->users->pluck('id')->all();
+
+        return in_array($userId, $ids, true);
+    }
+
     public static function clearCache(): void
     {
         Cache::forget('active_special_schedules');
         Cache::forget('active_special_schedules_v2');
+        Cache::forget('active_special_schedules_v3');
     }
 
     public static function getActiveCached()
     {
-        $data = Cache::remember('active_special_schedules_v2', 300, function () {
-            return static::where('is_active', true)->get()->toArray();
+        $data = Cache::remember('active_special_schedules_v3', 300, function () {
+            return static::where('is_active', true)
+                ->with('users:id')
+                ->get()
+                ->map(function ($schedule) {
+                    $arr = $schedule->toArray();
+                    $arr['target_user_ids'] = $schedule->users->pluck('id')->map(fn ($id) => (int) $id)->all();
+                    unset($arr['users']);
+                    return $arr;
+                })
+                ->all();
         });
 
-        return static::hydrate($data);
+        return static::hydrate($data)->each(function ($model, $idx) use ($data) {
+            $model->setAttribute('target_user_ids', $data[$idx]['target_user_ids'] ?? []);
+        });
     }
 }

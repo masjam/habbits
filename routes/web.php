@@ -221,6 +221,11 @@ Route::middleware('auth')->group(function () {
             'update' => 'admin.special-schedules.update',
             'destroy' => 'admin.special-schedules.destroy',
         ]);
+        Route::get('/holidays', [\App\Http\Controllers\Admin\HolidayController::class, 'index'])->name('admin.holidays.index');
+        Route::post('/holidays/sync', [\App\Http\Controllers\Admin\HolidayController::class, 'syncOnline'])->name('admin.holidays.sync');
+        Route::post('/holidays', [\App\Http\Controllers\Admin\HolidayController::class, 'store'])->name('admin.holidays.store');
+        Route::put('/holidays/{holiday}', [\App\Http\Controllers\Admin\HolidayController::class, 'update'])->name('admin.holidays.update');
+        Route::delete('/holidays/{holiday}', [\App\Http\Controllers\Admin\HolidayController::class, 'destroy'])->name('admin.holidays.destroy');
 
         Route::resource('divisions', \App\Http\Controllers\Admin\DivisionController::class)->except(['create', 'show', 'edit'])->names([
             'index' => 'admin.divisions.index',
