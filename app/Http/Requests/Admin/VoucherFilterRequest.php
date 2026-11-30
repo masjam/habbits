@@ -19,7 +19,7 @@ class VoucherFilterRequest extends FormRequest
             'search' => 'nullable|string|max:100',
             'division' => 'nullable|string|max:100',
             'status' => 'nullable|in:all,qualified,not_qualified,generated,not_generated,redeemed,unredeemed,expired',
-            'per_page' => 'nullable|integer|in:10,25,50,100',
+            'per_page' => 'nullable|integer|in:10,15,25,50,100',
         ];
     }
 

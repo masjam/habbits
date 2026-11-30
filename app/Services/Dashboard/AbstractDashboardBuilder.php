@@ -61,21 +61,32 @@ abstract class AbstractDashboardBuilder implements DashboardBuilderInterface
         }
 
         $habitToday = ['score' => 0, 'max' => 0, 'percent' => 0, 'streak' => (int) ($user->current_streak ?? 0), 'vouchers' => 0];
+        $activeVouchersList = [];
         if ($habitActive) {
             $maxDaily = $ctx->maxDailyHabitScore();
             $todayScores = $this->computeCappedDailyScores($user, $ctx->todayStr, $ctx->todayStr, $maxDaily);
             $todayScore = (int) ($todayScores[$ctx->todayStr] ?? 0);
-            $vouchers = (int) HabitVoucher::where('user_id', $user->id)
+            $activeVouchers = HabitVoucher::where('user_id', $user->id)
                 ->where('status', 'active')
                 ->where(fn ($q) => $q->whereNull('valid_until')->orWhere('valid_until', '>=', $ctx->todayStr))
-                ->count();
+                ->orderByDesc('id')
+                ->get(['id', 'voucher_code', 'title', 'reward_value', 'period', 'valid_until']);
+
+            $activeVouchersList = $activeVouchers->map(fn ($v) => [
+                'id'           => $v->id,
+                'voucher_code' => $v->voucher_code,
+                'title'        => $v->title,
+                'reward_value' => $v->reward_value,
+                'period'       => $v->period,
+                'valid_until'  => $v->valid_until ? Carbon::parse($v->valid_until)->locale('id')->isoFormat('D MMM Y') : null,
+            ])->values()->all();
 
             $habitToday = [
                 'score' => $todayScore,
                 'max' => $maxDaily,
                 'percent' => $maxDaily > 0 ? round(min(100, ($todayScore / $maxDaily) * 100), 1) : 0,
                 'streak' => (int) ($user->current_streak ?? 0),
-                'vouchers' => $vouchers,
+                'vouchers' => $activeVouchers->count(),
             ];
         }
 
@@ -124,6 +135,7 @@ abstract class AbstractDashboardBuilder implements DashboardBuilderInterface
             'attendance_today' => $attendanceToday,
             'monthly_attendance' => $monthlyAttendance,
             'habit_today' => $habitToday,
+            'active_vouchers' => $activeVouchersList,
             'teacher' => $teacherSummary,
             'latest_kpi' => $latestKpi,
             'work_hours' => [

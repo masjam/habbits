@@ -166,5 +166,6 @@ class EmployeeDailyHabitScoreTest extends TestCase
 
         $this->assertSame(30, $summary['personal']['habit_today']['score']);
         $this->assertSame(30, $deferred['habit_trend']['summary']['total_score']);
+        $this->assertSame([], $summary['personal']['active_vouchers']);
     }
 }

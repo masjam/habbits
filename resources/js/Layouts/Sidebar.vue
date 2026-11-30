@@ -581,7 +581,7 @@ const rawMenuGroups = computed(() => [
     },
     {
         key: 'habit-voucher',
-        label: 'Habit & Voucher',
+        label: 'Habit & Reward',
         icon: IconRekapHabit,
         roles: ['admin', 'superadmin'],
         visible: () => featureEnabled('feature_habit'),
@@ -604,7 +604,7 @@ const rawMenuGroups = computed(() => [
             },
             {
                 key: 'voucher-koperasi',
-                label: 'Voucher Koperasi',
+                label: 'Reward Habits',
                 icon: IconVoucher,
                 route: 'admin.vouchers.index',
                 activeRoutes: ['admin.vouchers.*'],

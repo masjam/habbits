@@ -64,7 +64,7 @@ const roleGuides = [
                 items: [
                     {
                         menu: 'Cek Belum Isi Habit',
-                        path: 'Habit & Voucher → Cek Belum Isi Habit',
+                        path: 'Habit & Reward → Cek Belum Isi Habit',
                         route: 'admin.laporan.unfilled',
                         detail: 'Menampilkan daftar pegawai yang belum mengisi form habit pada tanggal tertentu agar pembinaan bisa dilakukan tepat waktu.',
                         steps: [
@@ -169,11 +169,11 @@ const roleGuides = [
                 ],
             },
             {
-                group: 'Habit & Voucher',
+                group: 'Habit & Reward',
                 items: [
                     {
                         menu: 'Semua Laporan Habit',
-                        path: 'Habit & Voucher → Semua Laporan Habit',
+                        path: 'Habit & Reward → Semua Laporan Habit',
                         route: 'admin.laporan',
                         detail: 'Memantau persentase capaian ibadah bulanan tiap pegawai dan mengatur target minimal kelayakan voucher.',
                         steps: [
@@ -182,8 +182,8 @@ const roleGuides = [
                         ],
                     },
                     {
-                        menu: 'Voucher Koperasi',
-                        path: 'Habit & Voucher → Voucher Koperasi',
+                        menu: 'Reward Habits',
+                        path: 'Habit & Reward → Reward Habits',
                         route: 'admin.vouchers.index',
                         detail: 'Menerbitkan voucher belanja koperasi bagi pegawai yang memenuhi target habit dan memantau penukarannya.',
                         steps: [
@@ -195,7 +195,7 @@ const roleGuides = [
                     },
                     {
                         menu: 'Master Data Habit',
-                        path: 'Habit & Voucher → Master Data Habit',
+                        path: 'Habit & Reward → Master Data Habit',
                         route: 'admin.habits.index',
                         detail: 'Mengelola daftar amalan pembiasaan ibadah yang tampil di formulir harian pegawai.',
                         steps: [

@@ -278,7 +278,11 @@ class LaporanAndVoucherTest extends TestCase
         DB::enableQueryLog();
 
         $indexResp = $this->actingAs($this->admin)
-            ->get(route('admin.vouchers.index', ['period' => $period]));
+            ->get(route('admin.vouchers.index', [
+                'period' => $period,
+                'status' => 'unredeemed',
+                'per_page' => 15,
+            ]));
 
         $queries = DB::getQueryLog();
         DB::disableQueryLog();

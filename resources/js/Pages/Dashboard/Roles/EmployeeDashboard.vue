@@ -24,17 +24,28 @@ const user = computed(() => page.props.auth?.user || {})
 const p = computed(() => props.dashboard.personal || {})
 const att = computed(() => p.value.attendance_today)
 const habit = computed(() => p.value.habit_today || {})
+const activeVouchers = computed(() => p.value.active_vouchers || [])
 const monthlyAtt = computed(() => p.value.monthly_attendance || { hadir: 0, terlambat: 0, izin: 0 })
 
 const isChecking = ref(false)
 const activeTrendTab = ref('habit_daily') // habit_daily | habit_monthly | attendance_monthly
 const showMissedDatesModal = ref(false)
+const showVoucherModal = ref(false)
 
 onMounted(() => {
-    if (props.missedDates?.length > 0) {
+    if (activeVouchers.value.length > 0) {
+        showVoucherModal.value = true
+    } else if (props.missedDates?.length > 0) {
         showMissedDatesModal.value = true
     }
 })
+
+const closeVoucherModal = () => {
+    showVoucherModal.value = false
+    if (props.missedDates?.length > 0) {
+        showMissedDatesModal.value = true
+    }
+}
 
 const formatMissedDate = (dateStr) => {
     try {
@@ -315,6 +326,22 @@ const teacherItems = computed(() => {
 
         <template #sidebar>
             <button
+                v-if="activeVouchers.length > 0"
+                type="button"
+                @click="showVoucherModal = true"
+                class="w-full text-left bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 hover:border-emerald-400 rounded-2xl p-3.5 shrink-0 transition-colors cursor-pointer"
+            >
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-xs font-bold text-emerald-900 dark:text-emerald-200">Voucher Habit Tersedia</span>
+                    <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-200/80 dark:bg-emerald-900/60 text-emerald-900 dark:text-emerald-100">
+                        {{ activeVouchers.length }} voucher
+                    </span>
+                </div>
+                <p class="text-xs text-emerald-800 dark:text-emerald-300 mt-1">
+                    Voucher telah terbit dan siap ditukarkan di Koperasi Sekolah.
+                </p>
+            </button>
+            <button
                 v-if="missedDates.length > 0"
                 type="button"
                 @click="showMissedDatesModal = true"
@@ -380,6 +407,61 @@ const teacherItems = computed(() => {
                 >
                     Tutup
                 </button>
+            </div>
+        </div>
+    </Modal>
+
+    <Modal :show="showVoucherModal" max-width="md" @close="closeVoucherModal">
+        <div class="p-5 sm:p-6">
+            <div class="flex items-start gap-3.5">
+                <div class="w-10 h-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                    <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M15 5v2m0 4v2m0 4v2M5 5a2 2 0 00-2 2v3a2 2 0 110 4v3a2 2 0 002 2h14a2 2 0 002-2v-3a2 2 0 110-4V7a2 2 0 00-2-2H5z" />
+                    </svg>
+                </div>
+                <div>
+                    <h3 class="text-base font-bold text-slate-900 dark:text-slate-100">
+                        Voucher Habit Belum Ditukarkan
+                    </h3>
+                    <p class="mt-1 text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+                        Anda memiliki <strong class="text-slate-900 dark:text-slate-100">{{ activeVouchers.length }} voucher</strong> yang telah terbit. Tukarkan di Koperasi Sekolah atau konversikan ke saldo RFID.
+                    </p>
+                </div>
+            </div>
+
+            <div class="mt-4 max-h-60 overflow-y-auto pr-1 space-y-2">
+                <div
+                    v-for="v in activeVouchers"
+                    :key="v.id"
+                    class="px-3.5 py-2.5 bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/50 rounded-xl"
+                >
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-bold text-slate-900 dark:text-slate-100 truncate">{{ v.title }}</span>
+                        <span class="px-2 py-0.5 rounded-md text-[11px] font-mono font-bold bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 shrink-0">
+                            {{ v.voucher_code }}
+                        </span>
+                    </div>
+                    <div class="mt-1 flex items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-400">
+                        <span class="truncate">{{ v.reward_value }}</span>
+                        <span v-if="v.valid_until" class="shrink-0">Berlaku s/d {{ v.valid_until }}</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="mt-5 flex items-center justify-end gap-2">
+                <button
+                    type="button"
+                    @click="closeVoucherModal"
+                    class="px-4 py-2 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                >
+                    Nanti Saja
+                </button>
+                <Link
+                    :href="route('habit.vouchers')"
+                    class="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-700 text-white transition-colors"
+                >
+                    Lihat &amp; Tukarkan
+                </Link>
             </div>
         </div>
     </Modal>
