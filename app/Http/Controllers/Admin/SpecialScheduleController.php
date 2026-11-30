@@ -65,7 +65,7 @@ class SpecialScheduleController extends Controller
             }
         }
 
-        return $request->validate([
+        $validated = $request->validate([
             'name' => 'required|string|max:255',
             'start_date' => 'required|date',
             'end_date' => 'required|date|after_or_equal:start_date',
@@ -78,10 +78,14 @@ class SpecialScheduleController extends Controller
             'longitude' => 'nullable|string',
             'radius' => 'nullable|integer|min:10',
             'is_active' => 'boolean',
-            'target_type' => 'required|in:all,selected',
+            'target_type' => 'nullable|in:all,selected',
             'user_ids' => 'nullable|array',
             'user_ids.*' => 'integer|exists:users,id',
         ]);
+
+        $validated['target_type'] = $validated['target_type'] ?? 'all';
+
+        return $validated;
     }
 
     public function destroy(SpecialSchedule $specialSchedule)
