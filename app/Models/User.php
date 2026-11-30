@@ -188,6 +188,8 @@ class User extends Authenticatable
     public static function clearUserRoleCache(): void
     {
         \Illuminate\Support\Facades\Cache::forget('non_admin_user_ids');
+        \Illuminate\Support\Facades\Cache::forget('non_admin_user_ids_v2');
+        \Illuminate\Support\Facades\Cache::forget('dash_emp_ids_' . \Carbon\Carbon::now('Asia/Jakarta')->toDateString());
     }
 
     /**
@@ -199,14 +201,23 @@ class User extends Authenticatable
     }
 
     /**
-     * Dapatkan daftar id pengguna non-admin (pegawai) ter-cache singkat.
+     * Scope query untuk mengecualikan pegawai berstatus Non Aktif.
+     */
+    public function scopeActiveEmployee($query)
+    {
+        return $query->where(fn ($q) => $q->whereNull('status_kehadiran')->orWhere('status_kehadiran', '!=', 'Non Aktif'));
+    }
+
+    /**
+     * Dapatkan daftar id pengguna non-admin aktif (pegawai) ter-cache singkat.
      *
      * @return array<int>
      */
     public static function getNonAdminUserIds(): array
     {
-        return \Illuminate\Support\Facades\Cache::remember('non_admin_user_ids', 120, function () {
+        return \Illuminate\Support\Facades\Cache::remember('non_admin_user_ids_v2', 120, function () {
             return static::nonAdmin()
+                ->activeEmployee()
                 ->pluck('id')
                 ->toArray();
         });

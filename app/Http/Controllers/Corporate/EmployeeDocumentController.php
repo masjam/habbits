@@ -40,7 +40,9 @@ class EmployeeDocumentController extends Controller
         $status = $request->input('status', 'all');
         $search = $request->input('search');
 
-        $query = EmployeeDocument::with('user:id,name,nip,divisi')->latest();
+        $query = EmployeeDocument::with('user:id,name,nip,divisi')
+            ->whereHas('user', fn ($u) => $u->activeEmployee())
+            ->latest();
 
         // Filter status verifikasi: verified, pending, rejected
         if ($status && $status !== 'all') {

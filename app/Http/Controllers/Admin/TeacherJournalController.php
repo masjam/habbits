@@ -55,6 +55,7 @@ class TeacherJournalController extends Controller
         if ($effectiveEnd) {
             $baseQuery->where('date', '<=', $effectiveEnd);
         }
+        $baseQuery->whereHas('user', fn ($u) => $u->activeEmployee());
         if ($subject !== 'all' && $subject !== '') {
             $baseQuery->where('subject', $subject);
         }
@@ -83,8 +84,9 @@ class TeacherJournalController extends Controller
             ->get()
             ->groupBy('user_id');
 
-        // Ambil daftar guru (yang relevan atau pernah mengisi jurnal)
+        // Ambil daftar guru aktif (yang relevan atau pernah mengisi jurnal)
         $teachersQuery = User::query()
+            ->activeEmployee()
             ->whereHas('roles', fn ($q) => $q->whereIn('name', ['user', 'kurikulum']))
             ->withExists(['teacherJournals', 'teacherAdministrations'])
             ->orderBy('name');
@@ -134,6 +136,7 @@ class TeacherJournalController extends Controller
         $subjects = TeacherJournal::distinct()->pluck('subject')->filter()->sort()->values()->all();
         $classes = TeacherJournal::distinct()->pluck('class_name')->filter()->sort()->values()->all();
         $teacherOptions = User::whereIn('id', TeacherJournal::distinct()->pluck('user_id'))
+            ->activeEmployee()
             ->orderBy('name')
             ->get(['id', 'name'])
             ->map(fn ($u) => ['id' => $u->id, 'name' => $u->name])

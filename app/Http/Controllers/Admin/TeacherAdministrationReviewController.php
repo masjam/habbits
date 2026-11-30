@@ -53,8 +53,9 @@ class TeacherAdministrationReviewController extends Controller
 
         $classesList = array_values(array_unique(array_merge($standardClasses, $dbClasses)));
 
-        // Base query untuk daftar berkas
+        // Base query untuk daftar berkas (hanya pegawai aktif)
         $query = TeacherAdministration::query()
+            ->whereHas('user', fn ($u) => $u->activeEmployee())
             ->with(['user:id,name,nip,divisi', 'reviewer:id,name'])
             ->orderByRaw("CASE WHEN status = 'menunggu_verifikasi' THEN 1 WHEN status = 'perlu_revisi' THEN 2 ELSE 3 END")
             ->latest('id');
@@ -152,7 +153,8 @@ class TeacherAdministrationReviewController extends Controller
         });
 
         // Hitung statistik per Tab Kelas
-        $tabSummaryQuery = TeacherAdministration::query();
+        $tabSummaryQuery = TeacherAdministration::query()
+            ->whereHas('user', fn ($u) => $u->activeEmployee());
         if ($selectedYear && $selectedYear !== 'all') {
             $tabSummaryQuery->where('academic_year', $selectedYear);
         }
@@ -197,8 +199,9 @@ class TeacherAdministrationReviewController extends Controller
         $totalAll = $allSummaryDocs->count();
         $totalAllPending = $allSummaryDocs->where('status', 'menunggu_verifikasi')->count();
 
-        // Daftar Guru (kecuali admin & superadmin)
+        // Daftar Guru aktif (kecuali admin & superadmin)
         $teachers = User::nonAdmin()
+            ->activeEmployee()
             ->select('id', 'name', 'nip', 'divisi')
             ->orderBy('name')
             ->get();
@@ -206,6 +209,7 @@ class TeacherAdministrationReviewController extends Controller
         // Hitung Matriks Kelengkapan Berkas per Guru untuk periode terpilih
         $matrixDocuments = TeacherAdministration::where('academic_year', $selectedYear)
             ->where('semester', $selectedSemester)
+            ->whereIn('user_id', $teachers->pluck('id'))
             ->get(['id', 'user_id', 'category', 'status', 'title']);
 
         $categoryKeys = array_keys(TeacherAdministration::CATEGORIES);

@@ -381,6 +381,7 @@ class PerformanceEvaluationController extends Controller
     private function buildFilteredRows(array $filters, bool $onlyPublished = false): Collection
     {
         $query = User::query()
+            ->activeEmployee()
             ->whereHas('roles', fn ($q) => $q->whereIn('name', ['user', 'kurikulum', 'tata_usaha', 'koperasi']))
             ->whereDoesntHave('roles', fn ($q) => $q->where('name', 'kepala_sekolah'))
             ->with('roles:id,name')
