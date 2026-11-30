@@ -195,7 +195,8 @@ class HabitVoucher extends Model
 
         // Skor habit yang diperoleh pegawai pada periode ini
         $totalScore = (int) HabitLog::where('user_id', $user->id)
-            ->whereBetween('tanggal', [$startOfMonth, $endOfMonth])
+            ->whereDate('tanggal', '>=', $startOfMonth)
+            ->whereDate('tanggal', '<=', $endOfMonth)
             ->sum('skor_diperoleh');
 
         $achievedPercentage = $maxPossibleScore > 0 ? round(($totalScore / $maxPossibleScore) * 100, 1) : 0.0;

@@ -63,7 +63,7 @@ class VoucherReportController extends Controller
                     ->orWhere('nip', 'like', "%{$s}%")
                     ->orWhereHas('habitVouchers', fn ($vq) => $vq->where('voucher_code', 'like', "%{$s}%"));
             }))
-            ->withSum(['habitLogs' => fn ($q) => $q->whereBetween('tanggal', [$startOfMonth, $endOfMonth])], 'skor_diperoleh')
+            ->withSum(['habitLogs' => fn ($q) => $q->whereDate('tanggal', '>=', $startOfMonth)->whereDate('tanggal', '<=', $endOfMonth)], 'skor_diperoleh')
             ->orderBy('name')
             ->get();
 

@@ -63,8 +63,8 @@ class HabitReportQuery
             ->with('badges')
             ->when($search, fn (Builder $q, $s) => $q->where(fn ($sub) => $sub->where('name', 'like', "%{$s}%")->orWhere('nip', 'like', "%{$s}%")))
             ->when($divisi, fn (Builder $q, $d) => $q->where('divisi', $d))
-            ->withSum(['habitLogs' => fn ($q) => $q->whereBetween('tanggal', [$startOfMonth, $endOfMonth])], 'skor_diperoleh')
-            ->withMax(['habitLogs as last_filled_at' => fn ($q) => $q->whereBetween('tanggal', [$startOfMonth, $endOfMonth])], 'tanggal');
+            ->withSum(['habitLogs' => fn ($q) => $q->whereDate('tanggal', '>=', $startOfMonth)->whereDate('tanggal', '<=', $endOfMonth)], 'skor_diperoleh')
+            ->withMax(['habitLogs as last_filled_at' => fn ($q) => $q->whereDate('tanggal', '>=', $startOfMonth)->whereDate('tanggal', '<=', $endOfMonth)], 'tanggal');
 
         if ($kategoriSkor) {
             $divisions = Division::whereNotNull('target_divisi')->get(['name', 'target_divisi']);
