@@ -149,6 +149,7 @@ class AdminDashboardBuilder extends AbstractDashboardBuilder
             'roleKey' => $this->roleKey(),
             'personal' => $this->personalSummary($user, $ctx),
             'admin' => $this->institutionalSnapshot($ctx),
+            'kiosk_url' => route('attendance.rfid.kiosk', ['token' => (string) $ctx->setting('kiosk_api_token', '')]),
         ];
     }
 

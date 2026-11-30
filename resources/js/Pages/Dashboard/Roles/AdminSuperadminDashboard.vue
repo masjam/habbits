@@ -87,6 +87,15 @@ const adminTasks = computed(() => [
         :contextLine="isSuperadmin ? 'Kendali operasional & kesehatan sistem' : 'Operasional harian pegawai'"
     >
         <template #actions>
+            <a
+                :href="dashboard.kiosk_url || route('attendance.rfid.kiosk')"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="inline-flex items-center px-3.5 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold transition-colors min-h-[44px] sm:min-h-0"
+            >
+                Kiosk RFID
+            </a>
+            
             <Link
                 :href="route('admin.attendance.index')"
                 class="inline-flex items-center px-3.5 py-2 rounded-xl bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold transition-colors min-h-[44px] sm:min-h-0"
@@ -99,6 +108,7 @@ const adminTasks = computed(() => [
             >
                 Laporan Habit
             </Link>
+            
             <Link
                 v-if="isSuperadmin"
                 :href="route('admin.system.monitor')"

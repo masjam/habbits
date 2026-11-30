@@ -35,6 +35,7 @@ class SuperadminDashboardBuilder extends AdminDashboardBuilder
             'roleKey' => $this->roleKey(),
             'personal' => $this->personalSummary($user, $ctx),
             'admin' => $snapshot,
+            'kiosk_url' => route('attendance.rfid.kiosk', ['token' => (string) $ctx->setting('kiosk_api_token', '')]),
             'system' => [
                 'db_ok' => $dbOk,
                 'queue_pending' => $queuePending,
