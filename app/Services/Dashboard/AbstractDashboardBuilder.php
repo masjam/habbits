@@ -62,10 +62,48 @@ abstract class AbstractDashboardBuilder implements DashboardBuilderInterface
 
         $habitToday = ['score' => 0, 'max' => 0, 'percent' => 0, 'streak' => (int) ($user->current_streak ?? 0), 'vouchers' => 0];
         $activeVouchersList = [];
+        $todayHabitDetails = [];
         if ($habitActive) {
             $maxDaily = $ctx->maxDailyHabitScore();
             $todayScores = $this->computeCappedDailyScores($user, $ctx->todayStr, $ctx->todayStr, $maxDaily);
             $todayScore = (int) ($todayScores[$ctx->todayStr] ?? 0);
+
+            $todayLogsByHabit = HabitLog::where('user_id', $user->id)
+                ->whereDate('tanggal', $ctx->todayStr)
+                ->get(['habit_id', 'skor_diperoleh'])
+                ->keyBy('habit_id');
+
+            $isHaidToday = false;
+            if ($user->gender === 'P') {
+                foreach (MenstruationLog::where('user_id', $user->id)->get(['waktu_mulai', 'waktu_selesai']) as $hl) {
+                    try {
+                        $s = $this->parseHaidDate($hl->waktu_mulai);
+                        $e = $this->parseHaidDate($hl->waktu_selesai);
+                        if ($s && $ctx->todayStr >= $s && ($e === null || $ctx->todayStr <= $e)) {
+                            $isHaidToday = true;
+                            break;
+                        }
+                    } catch (\Throwable) {
+                        continue;
+                    }
+                }
+            }
+
+            $todayHabitDetails = Habit::allActiveCached()
+                ->filter(fn ($h) => $isHaidToday ? (!$h->hide_saat_haid || $h->is_pengganti_haid) : !$h->is_pengganti_haid)
+                ->map(function ($h) use ($todayLogsByHabit) {
+                    $log = $todayLogsByHabit->get($h->id);
+                    return [
+                        'id' => $h->id,
+                        'name' => $h->nama_habit,
+                        'score' => (int) ($log?->skor_diperoleh ?? 0),
+                        'max_score' => (int) $h->skor_maksimal,
+                        'filled' => (bool) $log,
+                    ];
+                })
+                ->values()
+                ->all();
+
             $activeVouchers = HabitVoucher::where('user_id', $user->id)
                 ->where('status', 'active')
                 ->where(fn ($q) => $q->whereNull('valid_until')->orWhere('valid_until', '>=', $ctx->todayStr))
@@ -135,6 +173,7 @@ abstract class AbstractDashboardBuilder implements DashboardBuilderInterface
             'attendance_today' => $attendanceToday,
             'monthly_attendance' => $monthlyAttendance,
             'habit_today' => $habitToday,
+            'today_habit_details' => $todayHabitDetails,
             'active_vouchers' => $activeVouchersList,
             'teacher' => $teacherSummary,
             'latest_kpi' => $latestKpi,
@@ -143,6 +182,21 @@ abstract class AbstractDashboardBuilder implements DashboardBuilderInterface
                 'end' => $user->work_end ? substr((string) $user->work_end, 0, 5) : (string) $ctx->setting('presensi_work_end', '15:00'),
             ],
         ];
+    }
+
+    protected function parseHaidDate(mixed $raw): ?string
+    {
+        if (!$raw) {
+            return null;
+        }
+        if ($raw instanceof \DateTimeInterface) {
+            return Carbon::instance($raw)->timezone('Asia/Jakarta')->toDateString();
+        }
+        $str = (string) $raw;
+        if (str_starts_with($str, 'eyJ')) {
+            $str = \Illuminate\Support\Facades\Crypt::decryptString($str);
+        }
+        return Carbon::parse($str)->timezone('Asia/Jakarta')->toDateString();
     }
 
     /**

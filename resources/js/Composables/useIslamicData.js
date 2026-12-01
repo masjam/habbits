@@ -3,6 +3,7 @@ import { ref, onMounted, onUnmounted } from 'vue'
 // ─── Singleton Reactive State (Shared across all consumers) ─────────────────
 const prayerTimes = ref(null)
 const hijriDate = ref(null)
+const tomorrowIslamic = ref({ hijriLabel: '', events: [] })
 const isLoading = ref(true)
 const error = ref(null)
 const locationName = ref('Jakarta, Indonesia')
@@ -17,6 +18,113 @@ let fetchPrayerPromise = null
 let fetchHadithPromise = null
 let timerInterval = null
 let activeComponents = 0
+
+const HIJRI_MONTHS_ID = [
+    '', 'Muharram', 'Safar', 'Rabiul Awal', 'Rabiul Akhir',
+    'Jumadil Awal', 'Jumadil Akhir', 'Rajab', 'Sya\'ban',
+    'Ramadhan', 'Syawal', 'Dzulqa\'dah', 'Dzulhijjah'
+]
+
+const computeTomorrowIslamic = (todayHijri = null) => {
+    const now = new Date()
+    const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+    let hDay = null
+    let hMonth = null
+    let hYear = null
+
+    if (todayHijri && todayHijri.day && todayHijri.month?.number && todayHijri.year) {
+        // Gunakan Intl untuk rollover akhir bulan Hijriah yang akurat; fallback ke +1 jika Intl tidak tersedia
+        try {
+            const parts = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', {
+                day: 'numeric',
+                month: 'numeric',
+                year: 'numeric'
+            }).formatToParts(tomorrow)
+            hDay = Number(parts.find((p) => p.type === 'day')?.value)
+            hMonth = Number(parts.find((p) => p.type === 'month')?.value)
+            hYear = Number(parts.find((p) => p.type === 'year')?.value)
+        } catch {
+            hDay = Number(todayHijri.day) + 1
+            hMonth = Number(todayHijri.month.number)
+            hYear = Number(todayHijri.year)
+            if (hDay > 30) {
+                hDay = 1
+                hMonth = hMonth >= 12 ? 1 : hMonth + 1
+            }
+        }
+    } else {
+        try {
+            const parts = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', {
+                day: 'numeric',
+                month: 'numeric',
+                year: 'numeric'
+            }).formatToParts(tomorrow)
+            hDay = Number(parts.find((p) => p.type === 'day')?.value)
+            hMonth = Number(parts.find((p) => p.type === 'month')?.value)
+            hYear = Number(parts.find((p) => p.type === 'year')?.value)
+        } catch {
+            return { hijriLabel: '', events: [] }
+        }
+    }
+
+    if (!hDay || !hMonth || !hYear) {
+        return { hijriLabel: '', events: [] }
+    }
+
+    const monthName = HIJRI_MONTHS_ID[hMonth] || ''
+    const hijriLabel = `${hDay} ${monthName} ${hYear} H`
+    const events = []
+
+    // 1. Hari Besar Islam
+    const majorDays = {
+        '1-1': { label: 'Tahun Baru Islam (1 Muharram)', type: 'holiday' },
+        '1-10': { label: 'Hari Asyura (10 Muharram)', type: 'holiday' },
+        '3-12': { label: 'Maulid Nabi Muhammad SAW', type: 'holiday' },
+        '7-27': { label: 'Isra Mi\'raj Nabi Muhammad SAW', type: 'holiday' },
+        '8-15': { label: 'Nisfu Sya\'ban', type: 'holiday' },
+        '9-1': { label: 'Awal Ramadhan 14' + String(hYear).slice(-2) + ' H', type: 'holiday' },
+        '9-17': { label: 'Nuzulul Qur\'an', type: 'holiday' },
+        '10-1': { label: 'Hari Raya Idul Fitri', type: 'holiday' },
+        '12-9': { label: 'Hari Arafah', type: 'holiday' },
+        '12-10': { label: 'Hari Raya Idul Adha', type: 'holiday' },
+    }
+
+    const key = `${hMonth}-${hDay}`
+    if (majorDays[key]) {
+        events.push(majorDays[key])
+    }
+
+    // 2. Hari Tasyrik (11-13 Dzulhijjah) - dilarang puasa
+    const isTasyrik = hMonth === 12 && hDay >= 11 && hDay <= 13
+    const isEid = (hMonth === 10 && hDay === 1) || (hMonth === 12 && hDay === 10)
+    const isRamadhan = hMonth === 9
+
+    if (!isEid && !isTasyrik && !isRamadhan) {
+        if (hMonth === 1 && hDay === 9) {
+            events.push({ label: 'Puasa Sunah Tasu\'a (9 Muharram)', type: 'fasting' })
+        }
+        if (hMonth === 1 && hDay === 10) {
+            events.push({ label: 'Puasa Sunah Asyura (10 Muharram)', type: 'fasting' })
+        }
+        if (hMonth === 12 && hDay === 9) {
+            events.push({ label: 'Puasa Sunah Arafah (9 Dzulhijjah)', type: 'fasting' })
+        }
+        if (hMonth === 10 && hDay >= 2 && hDay <= 7) {
+            events.push({ label: 'Puasa Sunah Syawal', type: 'fasting' })
+        }
+        if (hDay >= 13 && hDay <= 15) {
+            events.push({ label: `Puasa Sunah Ayyamul Bidh (${hDay} ${monthName})`, type: 'fasting' })
+        }
+        const dow = tomorrow.getDay()
+        if (dow === 1) {
+            events.push({ label: 'Puasa Sunah Senin', type: 'fasting' })
+        } else if (dow === 4) {
+            events.push({ label: 'Puasa Sunah Kamis', type: 'fasting' })
+        }
+    }
+
+    return { hijriLabel, events }
+}
 
 const calculateCountdown = () => {
     if (!prayerTimes.value) return
@@ -181,6 +289,7 @@ const fetchPrayerTimes = async () => {
                 prayerTimes.value = parsed.prayerTimes
                 hijriDate.value = parsed.hijriDate
                 locationName.value = parsed.locationName || 'Lokasi Saat Ini'
+                tomorrowIslamic.value = computeTomorrowIslamic(parsed.hijriRaw || null)
                 isLoading.value = false
                 startCountdownTimer()
                 return
@@ -219,6 +328,7 @@ const fetchPrayerTimes = async () => {
             }
             const hijri = result.data.date.hijri
             hijriDate.value = `${hijri.day} ${hijri.month.en} ${hijri.year} H`
+            tomorrowIslamic.value = computeTomorrowIslamic(hijri)
         }
     }
 
@@ -319,6 +429,9 @@ const fetchPrayerTimes = async () => {
 export function useIslamicData() {
     onMounted(() => {
         activeComponents++
+        if (!tomorrowIslamic.value.hijriLabel) {
+            tomorrowIslamic.value = computeTomorrowIslamic()
+        }
         if (!fetchPrayerPromise) {
             fetchPrayerPromise = fetchPrayerTimes()
         } else {
@@ -338,6 +451,7 @@ export function useIslamicData() {
     return {
         prayerTimes,
         hijriDate,
+        tomorrowIslamic,
         isLoading,
         error,
         locationName,

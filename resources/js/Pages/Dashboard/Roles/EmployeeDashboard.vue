@@ -19,11 +19,24 @@ const props = defineProps({
 })
 
 const page = usePage()
-const { hijriDate, nextPrayerName, countdownText } = useIslamicData()
+const { hijriDate, tomorrowIslamic, prayerTimes, locationName, nextPrayerName, countdownText } = useIslamicData()
 const user = computed(() => page.props.auth?.user || {})
 const p = computed(() => props.dashboard.personal || {})
 const att = computed(() => p.value.attendance_today)
 const habit = computed(() => p.value.habit_today || {})
+const todayHabitDetails = computed(() => p.value.today_habit_details || [])
+const prayerList = computed(() => {
+    const pt = prayerTimes.value
+    if (!pt) return []
+    return [
+        { name: 'Subuh', time: String(pt.Subuh || '').split(' ')[0] },
+        { name: 'Terbit', time: String(pt.Terbit || '').split(' ')[0] },
+        { name: 'Dzuhur', time: String(pt.Dzuhur || '').split(' ')[0] },
+        { name: 'Ashar', time: String(pt.Ashar || '').split(' ')[0] },
+        { name: 'Maghrib', time: String(pt.Maghrib || '').split(' ')[0] },
+        { name: 'Isya', time: String(pt.Isya || '').split(' ')[0] },
+    ]
+})
 const activeVouchers = computed(() => p.value.active_vouchers || [])
 const monthlyAtt = computed(() => p.value.monthly_attendance || { hadir: 0, terlambat: 0, izin: 0 })
 
@@ -332,22 +345,126 @@ const teacherItems = computed(() => {
                     v-if="p.teacher"
                     title="Tugas mengajar & perangkat"
                     :items="teacherItems"
-                    class="flex-1"
+                    class="shrink-0"
                 />
                 <div
-                    v-else
-                    class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 flex items-center justify-between gap-4 flex-1"
+                    class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 flex flex-col flex-1 min-h-0"
                 >
-                    <div class="min-w-0">
-                        <h2 class="text-sm font-bold text-slate-900 dark:text-slate-100">Progres habit hari ini</h2>
-                        <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">
-                            {{ habit.score || 0 }} dari {{ habit.max || 0 }} poin tercapai
-                        </p>
-                        <Link :href="route('habit.form')" class="inline-block mt-2 text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline">
-                            Lengkapi sekarang →
+                    <div class="flex items-center justify-between gap-4 shrink-0">
+                        <div class="min-w-0">
+                            <h2 class="text-sm font-bold text-slate-900 dark:text-slate-100">Progres habit hari ini</h2>
+                            <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                                {{ habit.score || 0 }} dari {{ habit.max || 0 }} poin tercapai
+                            </p>
+                            <Link :href="route('habit.form')" class="inline-block mt-1.5 text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline">
+                                Lengkapi sekarang →
+                            </Link>
+                        </div>
+                        <ProgressRing :percent="habit.percent || 0" :size="60" :stroke="6" tone="primary" />
+                    </div>
+
+                    <div
+                        v-if="todayHabitDetails.length"
+                        class="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800 flex-1 min-h-0 max-h-[220px] md:max-h-none overflow-y-auto pr-1 space-y-1.5"
+                    >
+                        <Link
+                            v-for="item in todayHabitDetails"
+                            :key="item.id"
+                            :href="route('habit.form')"
+                            class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-slate-50/80 dark:bg-slate-800/50 hover:bg-primary-50/50 dark:hover:bg-primary-950/30 border border-slate-100 dark:border-slate-800 transition-colors"
+                        >
+                            <div class="flex items-center gap-2 min-w-0">
+                                <span
+                                    class="w-2 h-2 rounded-full shrink-0"
+                                    :class="item.filled && item.score > 0 ? 'bg-emerald-500' : (item.filled ? 'bg-amber-400' : 'bg-slate-300 dark:bg-slate-600')"
+                                />
+                                <span class="text-xs font-medium text-slate-700 dark:text-slate-200 truncate">
+                                    {{ item.name }}
+                                </span>
+                            </div>
+                            <span
+                                class="text-[11px] font-bold tabular-nums shrink-0 px-2 py-0.5 rounded-md"
+                                :class="item.filled && item.score > 0
+                                    ? 'bg-emerald-100/80 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300'
+                                    : 'bg-slate-200/70 dark:bg-slate-700/70 text-slate-600 dark:text-slate-300'"
+                            >
+                                {{ item.score }}/{{ item.max_score }}
+                            </span>
                         </Link>
                     </div>
-                    <ProgressRing :percent="habit.percent || 0" :size="68" :stroke="6" tone="primary" />
+                </div>
+
+                <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4 shrink-0 space-y-2.5">
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="min-w-0">
+                            <div class="flex items-center gap-2 flex-wrap">
+                                <h2 class="text-sm font-bold text-slate-900 dark:text-slate-100">Jadwal Sholat</h2>
+                                <span class="text-[11px] text-slate-400 dark:text-slate-500">·</span>
+                                <span class="text-[11px] font-medium text-slate-500 dark:text-slate-400 truncate">{{ locationName }}</span>
+                            </div>
+                            <p class="text-[11px] font-medium text-slate-500 dark:text-slate-400 mt-0.5 truncate">
+                                {{ todayLabel }}
+                            </p>
+                        </div>
+                        <span
+                            v-if="nextPrayerName"
+                            class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-primary-50 dark:bg-primary-950/50 text-primary-700 dark:text-primary-300 tabular-nums shrink-0"
+                        >
+                            {{ nextPrayerName }} {{ countdownText }}
+                        </span>
+                    </div>
+                    <div v-if="prayerList.length" class="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                        <div
+                            v-for="pr in prayerList"
+                            :key="pr.name"
+                            class="rounded-xl px-1.5 py-2 text-center border transition-colors"
+                            :class="nextPrayerName === pr.name
+                                ? 'bg-primary-50 dark:bg-primary-950/40 border-primary-300 dark:border-primary-700'
+                                : 'bg-slate-50 dark:bg-slate-800/50 border-slate-100 dark:border-slate-800'"
+                        >
+                            <div
+                                class="text-[10px] font-bold uppercase tracking-wide"
+                                :class="nextPrayerName === pr.name ? 'text-primary-700 dark:text-primary-300' : 'text-slate-500 dark:text-slate-400'"
+                            >
+                                {{ pr.name }}
+                            </div>
+                            <div
+                                class="mt-0.5 text-xs font-bold tabular-nums"
+                                :class="nextPrayerName === pr.name ? 'text-primary-900 dark:text-primary-100' : 'text-slate-800 dark:text-slate-200'"
+                            >
+                                {{ pr.time || '-' }}
+                            </div>
+                        </div>
+                    </div>
+                    <div v-else class="text-xs text-slate-400 py-2 text-center">
+                        Memuat jadwal sholat...
+                    </div>
+
+                    <div
+                        v-if="tomorrowIslamic.events?.length"
+                        class="rounded-xl px-3 py-2 bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200/80 dark:border-amber-800/50 flex flex-col gap-1"
+                    >
+                        <div class="flex items-center justify-between gap-2">
+                            <span class="text-[11px] font-bold text-amber-900 dark:text-amber-200">
+                                Pengingat Besok
+                            </span>
+                            <span v-if="tomorrowIslamic.hijriLabel" class="text-[10px] font-semibold text-amber-700 dark:text-amber-300">
+                                {{ tomorrowIslamic.hijriLabel }}
+                            </span>
+                        </div>
+                        <div class="flex flex-wrap gap-1.5">
+                            <span
+                                v-for="(ev, idx) in tomorrowIslamic.events"
+                                :key="idx"
+                                class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold"
+                                :class="ev.type === 'holiday'
+                                    ? 'bg-emerald-100 dark:bg-emerald-900/50 text-emerald-800 dark:text-emerald-200'
+                                    : 'bg-amber-200/70 dark:bg-amber-900/50 text-amber-900 dark:text-amber-100'"
+                            >
+                                {{ ev.label }}
+                            </span>
+                        </div>
+                    </div>
                 </div>
             </div>
         </template>

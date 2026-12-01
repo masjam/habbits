@@ -13,10 +13,13 @@ class EmployeeDashboardBuilder extends AbstractDashboardBuilder
 
     public function build(User $user, DashboardContext $ctx): array
     {
+        $rawAnnouncement = (string) ($ctx->setting('announcement_text') ?? '');
+        $announcement = trim(strip_tags(str_replace(['<br>', '<br/>', '<br />', '</p>'], ["\n", "\n", "\n", "\n"], $rawAnnouncement)));
+
         return [
             'roleKey' => $this->roleKey(),
             'personal' => $this->personalSummary($user, $ctx),
-            'announcement' => $ctx->setting('announcement_text'),
+            'announcement' => $announcement !== '' ? $announcement : null,
         ];
     }
 

@@ -340,6 +340,14 @@ const rawMenuGroups = computed(() => [
                 isUnreadBadge: true,
             },
             {
+                key: 'buat-pengumuman',
+                label: 'Buat Pengumuman',
+                icon: IconNotification,
+                route: 'admin.announcements.index',
+                activeRoutes: ['admin.announcements.*'],
+                roles: ['admin', 'superadmin', 'kepala_sekolah'],
+            },
+            {
                 key: 'chat',
                 label: 'Chat Pegawai',
                 icon: IconChat,

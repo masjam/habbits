@@ -47,6 +47,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'permission'         => \Spatie\Permission\Middleware\PermissionMiddleware::class,
             'role_or_permission' => \Spatie\Permission\Middleware\RoleOrPermissionMiddleware::class,
             'api.token'          => \App\Http\Middleware\EnsureValidApiToken::class,
+            'api.bridge'         => \App\Http\Middleware\ApiWebResponseBridge::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

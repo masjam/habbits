@@ -255,8 +255,10 @@ Route::middleware('auth')->group(function () {
         Route::get('/teacher-administrations/archive/{year}/download', [\App\Http\Controllers\Admin\AcademicYearController::class, 'exportArchive'])->name('admin.teacher-administrations.export-archive');
     });
 
-    // ─── Evaluasi Kinerja KPI (Admin, Superadmin, Kepala Sekolah) ───
+    // ─── Evaluasi Kinerja KPI & Pengumuman (Admin, Superadmin, Kepala Sekolah) ───
     Route::middleware('role:admin|superadmin|kepala_sekolah')->prefix('admin')->group(function () {
+        Route::get('/announcements', [\App\Http\Controllers\Admin\AnnouncementController::class, 'index'])->name('admin.announcements.index');
+        Route::post('/announcements', [\App\Http\Controllers\Admin\AnnouncementController::class, 'update'])->name('admin.announcements.update');
         Route::get('/performance-evaluations', [\App\Http\Controllers\Corporate\PerformanceEvaluationController::class, 'adminIndex'])->name('admin.performance.index');
         Route::get('/performance-evaluations/insight', [\App\Http\Controllers\Corporate\PerformanceEvaluationController::class, 'insight'])->name('admin.performance.insight');
         Route::get('/performance-evaluations/export', [\App\Http\Controllers\Corporate\PerformanceEvaluationController::class, 'export'])->name('admin.performance.export');
