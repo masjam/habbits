@@ -167,5 +167,20 @@ class EmployeeDailyHabitScoreTest extends TestCase
         $this->assertSame(30, $summary['personal']['habit_today']['score']);
         $this->assertSame(30, $deferred['habit_trend']['summary']['total_score']);
         $this->assertSame([], $summary['personal']['active_vouchers']);
+
+        // Previous month filter via DashboardContext
+        $prevMonth = Carbon::now('Asia/Jakarta')->subMonth();
+        HabitLog::create([
+            'user_id' => $user->id,
+            'habit_id' => $habit->id,
+            'tanggal' => $prevMonth->copy()->startOfMonth()->toDateString(),
+            'skor_diperoleh' => 45,
+        ]);
+
+        $prevCtx = new DashboardContext($prevMonth->month, $prevMonth->year);
+        $prevDeferred = $builder->buildDeferred($user, $prevCtx);
+        $this->assertSame($prevMonth->format('Y-m'), $prevDeferred['habit_trend']['selected_month']);
+        $this->assertSame(45, $prevDeferred['habit_trend']['summary']['total_score']);
+        $this->assertCount($prevMonth->daysInMonth, $prevDeferred['habit_trend']['daily']);
     }
 }

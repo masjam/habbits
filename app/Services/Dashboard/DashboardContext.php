@@ -19,10 +19,12 @@ class DashboardContext
     public readonly string $weekStartStr;
     public readonly string $trendStartStr;
     public readonly int $daysInMonth;
+    public readonly int $habitMonth;
+    public readonly int $habitYear;
     public readonly string $academicYear;
     public readonly array $settings;
 
-    public function __construct()
+    public function __construct(?int $habitMonth = null, ?int $habitYear = null)
     {
         $this->now = Carbon::now('Asia/Jakarta');
         $this->todayStr = $this->now->toDateString();
@@ -32,6 +34,12 @@ class DashboardContext
         $this->weekStartStr = $this->now->copy()->subDays(6)->toDateString();
         $this->trendStartStr = $this->now->copy()->subDays(13)->toDateString();
         $this->daysInMonth = $this->now->daysInMonth;
+
+        $reqMonth = $habitMonth ?? (int) request()->query('habit_month', $this->now->month);
+        $reqYear = $habitYear ?? (int) request()->query('habit_year', $this->now->year);
+        $this->habitMonth = ($reqMonth >= 1 && $reqMonth <= 12) ? $reqMonth : $this->now->month;
+        $this->habitYear = ($reqYear >= 2024 && $reqYear <= 2035) ? $reqYear : $this->now->year;
+
         $this->academicYear = app(AcademicYearService::class)->getActiveYear();
         $this->settings = Setting::allCached();
     }

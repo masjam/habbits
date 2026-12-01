@@ -47,6 +47,22 @@ const closeVoucherModal = () => {
     }
 }
 
+const changeHabitMonth = (event) => {
+    const val = event?.target?.value
+    if (!val || !val.includes('-')) return
+    const [y, m] = val.split('-')
+    const targetUrl = typeof window !== 'undefined' ? window.location.pathname : route('dashboard')
+    router.get(targetUrl, {
+        habit_month: Number(m),
+        habit_year: Number(y),
+    }, {
+        preserveState: true,
+        preserveScroll: true,
+        replace: true,
+        only: ['deferred'],
+    })
+}
+
 const formatMissedDate = (dateStr) => {
     try {
         return new Date(`${dateStr}T00:00:00`).toLocaleDateString('id-ID', {
@@ -202,9 +218,21 @@ const teacherItems = computed(() => {
                     <span v-if="activeTrendTab === 'attendance_monthly' && deferred?.attendance_monthly_trend?.summary" class="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
                         {{ deferred.attendance_monthly_trend.summary.hadir }} hadir · {{ deferred.attendance_monthly_trend.summary.terlambat }} terlambat · {{ deferred.attendance_monthly_trend.summary.izin }} izin
                     </span>
-                    <span v-else-if="activeTrendTab === 'habit_daily' && deferred?.habit_trend?.summary" class="text-xs font-medium text-slate-500 dark:text-slate-400">
-                        {{ deferred.habit_trend.summary.month_label }}
-                    </span>
+                    <select
+                        v-else-if="activeTrendTab === 'habit_daily' && deferred?.habit_trend?.available_months?.length"
+                        :value="deferred.habit_trend.selected_month"
+                        @change="changeHabitMonth"
+                        aria-label="Pilih bulan skor habit"
+                        class="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-primary-500/30 cursor-pointer"
+                    >
+                        <option
+                            v-for="m in deferred.habit_trend.available_months"
+                            :key="m.value"
+                            :value="m.value"
+                        >
+                            {{ m.label }}
+                        </option>
+                    </select>
                     <span v-else class="text-xs text-slate-500 dark:text-slate-400">Capaian (%)</span>
                 </div>
                 <div class="flex-1 min-h-0 flex flex-col">

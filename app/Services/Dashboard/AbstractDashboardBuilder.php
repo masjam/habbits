@@ -225,7 +225,7 @@ abstract class AbstractDashboardBuilder implements DashboardBuilderInterface
     }
 
     /**
-     * Daftar skor harian habit dalam bulan berjalan + ringkasan total & target bulanan.
+     * Daftar skor harian habit dalam bulan terpilih + ringkasan total & target bulanan.
      */
     protected function personalHabitTrend(User $user, DashboardContext $ctx): array
     {
@@ -233,16 +233,29 @@ abstract class AbstractDashboardBuilder implements DashboardBuilderInterface
             return [
                 'daily' => [],
                 'summary' => null,
+                'selected_month' => $ctx->now->format('Y-m'),
+                'available_months' => [],
             ];
         }
 
+        $targetMonth = Carbon::createFromDate($ctx->habitYear, $ctx->habitMonth, 1, 'Asia/Jakarta')->startOfMonth();
+        $currentMonthStart = $ctx->now->copy()->startOfMonth();
+        if ($targetMonth->gt($currentMonthStart)) {
+            $targetMonth = $currentMonthStart;
+        }
+
+        $startStr = $targetMonth->toDateString();
+        $isCurrentMonth = $targetMonth->isSameMonth($ctx->now);
+        $lastDay = $isCurrentMonth ? $ctx->now->day : $targetMonth->daysInMonth;
+        $endStr = $isCurrentMonth ? $ctx->todayStr : $targetMonth->copy()->endOfMonth()->toDateString();
+
         $maxDaily = $ctx->maxDailyHabitScore();
-        $dailyScores = $this->computeCappedDailyScores($user, $ctx->monthStartStr, $ctx->todayStr, $maxDaily);
+        $dailyScores = $this->computeCappedDailyScores($user, $startStr, $endStr, $maxDaily);
 
         $daily = [];
         $totalScore = 0;
-        for ($day = $ctx->now->day; $day >= 1; $day--) {
-            $d = $ctx->now->copy()->setDate($ctx->now->year, $ctx->now->month, $day);
+        for ($day = $lastDay; $day >= 1; $day--) {
+            $d = $targetMonth->copy()->setDate($targetMonth->year, $targetMonth->month, $day);
             $dateStr = $d->toDateString();
             $score = (int) ($dailyScores[$dateStr] ?? 0);
             $totalScore += $score;
@@ -257,15 +270,26 @@ abstract class AbstractDashboardBuilder implements DashboardBuilderInterface
             ];
         }
 
-        $maxMonthScore = $maxDaily * $ctx->daysInMonth;
+        $maxMonthScore = $maxDaily * $targetMonth->daysInMonth;
         $achievedPct = $maxMonthScore > 0 ? round(min(100, ($totalScore / $maxMonthScore) * 100), 1) : 0.0;
         $targetPct = HabitVoucher::getEffectiveTargetForUser($user);
         $targetScore = (int) ceil(($targetPct / 100) * $maxMonthScore);
 
+        $availableMonths = [];
+        for ($i = 0; $i < 6; $i++) {
+            $m = $currentMonthStart->copy()->subMonths($i);
+            $availableMonths[] = [
+                'value' => $m->format('Y-m'),
+                'label' => $m->locale('id')->isoFormat('MMMM Y'),
+            ];
+        }
+
         return [
             'daily' => $daily,
+            'selected_month' => $targetMonth->format('Y-m'),
+            'available_months' => $availableMonths,
             'summary' => [
-                'month_label' => $ctx->now->locale('id')->isoFormat('MMMM Y'),
+                'month_label' => $targetMonth->locale('id')->isoFormat('MMMM Y'),
                 'total_score' => $totalScore,
                 'max_score' => $maxMonthScore,
                 'achieved_percentage' => $achievedPct,
