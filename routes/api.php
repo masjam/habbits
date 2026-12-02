@@ -28,6 +28,7 @@ Route::middleware('api.token')->group(function () {
     Route::get('/user', function (Request $request) {
         return new \App\Http\Resources\UserResource($request->user());
     });
+    Route::get('/menu', [\App\Http\Controllers\Api\MenuController::class, 'index']);
     Route::get('/dashboard', [ApiDashboardController::class, 'index']);
     Route::get('/history', [\App\Http\Controllers\Api\HistoryController::class, 'index']);
     Route::get('/history/{date}', [\App\Http\Controllers\Api\HistoryController::class, 'show']);
