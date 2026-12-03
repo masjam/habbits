@@ -56,6 +56,89 @@ class PosController extends Controller
     }
 
     /**
+     * Tampilkan daftar voucher reward habit pegawai di modul Koperasi (/koperasi/vouchers).
+     */
+    public function vouchers(Request $request)
+    {
+        $today = Carbon::today('Asia/Jakarta');
+        $todayStr = $today->toDateString();
+        $period = $request->query('period', 'all');
+        $status = $request->query('status', 'all');
+        $search = trim((string) $request->query('search', ''));
+
+        $baseQuery = HabitVoucher::query()
+            ->with(['user:id,name,nip,divisi', 'redeemer:id,name'])
+            ->when($period && $period !== 'all', fn ($q) => $q->where('period', $period))
+            ->when($search !== '', function ($q) use ($search) {
+                $q->where(function ($sub) use ($search) {
+                    $sub->where('voucher_code', 'like', "%{$search}%")
+                        ->orWhereHas('user', fn ($u) => $u->where('name', 'like', "%{$search}%")->orWhere('nip', 'like', "%{$search}%"));
+                });
+            });
+
+        $allForStats = (clone $baseQuery)->get(['id', 'status', 'valid_until', 'discount_amount', 'reward_value']);
+        $totalCount = $allForStats->count();
+        $claimedCount = $allForStats->where('status', 'claimed')->count();
+        $expiredCount = $allForStats->filter(fn ($v) => $v->isExpired())->count();
+        $activeVouchers = $allForStats->filter(fn ($v) => $v->isUnredeemed());
+        $activeCount = $activeVouchers->count();
+        $activeTotalValue = $activeVouchers->sum(fn ($v) => $v->getRewardNumericValue());
+
+        $filteredQuery = (clone $baseQuery)
+            ->when($status === 'claimed', fn ($q) => $q->where('status', 'claimed'))
+            ->when($status === 'active', fn ($q) => $q->where('status', 'active')->where(fn ($sub) => $sub->whereNull('valid_until')->orWhere('valid_until', '>=', $todayStr)))
+            ->when($status === 'expired', fn ($q) => $q->where('status', '!=', 'claimed')->whereNotNull('valid_until')->where('valid_until', '<', $todayStr))
+            ->orderByDesc('id');
+
+        $vouchers = $filteredQuery->paginate(15)->withQueryString()->through(function (HabitVoucher $v) {
+            return [
+                'id'               => $v->id,
+                'voucher_code'     => $v->voucher_code,
+                'period'           => $v->period,
+                'title'            => $v->title,
+                'reward_value'     => $v->reward_value,
+                'nominal'          => $v->getRewardNumericValue(),
+                'status'           => $v->isRedeemed() ? 'claimed' : ($v->isExpired() ? 'expired' : 'active'),
+                'is_redeemed'      => $v->isRedeemed(),
+                'is_expired'       => $v->isExpired(),
+                'valid_until'      => $v->valid_until?->format('d M Y'),
+                'claimed_at'       => $v->claimed_at?->timezone('Asia/Jakarta')->format('d M Y, H:i'),
+                'transaction_code' => $v->transaction_code,
+                'user_name'        => $v->user?->name ?? '-',
+                'user_nip'         => $v->user?->nip ?: '-',
+                'user_divisi'      => $v->user?->divisi ?: 'Tanpa Divisi',
+                'redeemed_by'      => $v->redeemer?->name,
+            ];
+        });
+
+        $availablePeriods = [];
+        for ($i = 0; $i < 6; $i++) {
+            $m = $today->copy()->subMonths($i);
+            $availablePeriods[] = [
+                'period' => $m->format('Y-m'),
+                'label'  => $m->locale('id')->isoFormat('MMMM Y'),
+            ];
+        }
+
+        return Inertia::render('Koperasi/Vouchers', [
+            'vouchers' => $vouchers,
+            'filters' => [
+                'period' => $period,
+                'status' => $status,
+                'search' => $search,
+            ],
+            'stats' => [
+                'total' => $totalCount,
+                'active' => $activeCount,
+                'claimed' => $claimedCount,
+                'expired' => $expiredCount,
+                'active_value' => $activeTotalValue,
+            ],
+            'availablePeriods' => $availablePeriods,
+        ]);
+    }
+
+    /**
      * Tampilkan halaman utama Sistem POS Kasir Koperasi Rabbani.
      */
     public function index(Request $request)

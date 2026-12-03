@@ -428,6 +428,14 @@ const rawMenuGroups = computed(() => [
                 roles: ['koperasi', 'superadmin'],
             },
             {
+                key: 'koperasi-vouchers',
+                label: 'Voucher Habit',
+                icon: IconVoucher,
+                route: 'koperasi.vouchers',
+                activeRoutes: ['koperasi.vouchers*'],
+                roles: ['koperasi', 'superadmin'],
+            },
+            {
                 key: 'koperasi-pos',
                 label: 'Kasir POS Voucher',
                 icon: IconKoperasi,

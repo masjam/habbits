@@ -175,10 +175,12 @@ class VoucherReportController extends Controller
         ))->withQueryString();
 
         $settings = [
-            'monthly_target_score' => $globalTarget,
-            'voucher_reward_title' => Setting::get('voucher_reward_title', 'Voucher Apresiasi Target Habit'),
-            'voucher_reward_value' => Setting::get('voucher_reward_value', 'Voucher Belanja Koperasi Sekolah Rp 50.000'),
-            'voucher_terms'        => Setting::get('voucher_terms', "1. Voucher berhak diperoleh pegawai yang memenuhi target habit bulanan sekolah.\n2. Tunjukkan kode voucher kepada petugas Koperasi Sekolah untuk penukaran barang / belanja.\n3. Voucher hanya dapat ditukarkan satu kali."),
+            'monthly_target_score'  => $globalTarget,
+            'voucher_reward_amount' => (int) Setting::get('voucher_reward_amount', 50000),
+            'voucher_validity_days' => (int) Setting::get('voucher_validity_days', 30),
+            'voucher_reward_title'  => Setting::get('voucher_reward_title', 'Voucher Apresiasi Target Habit'),
+            'voucher_reward_value'  => Setting::get('voucher_reward_value', 'Voucher Belanja Koperasi Sekolah Rp 50.000'),
+            'voucher_terms'         => Setting::get('voucher_terms', "1. Voucher berhak diperoleh pegawai yang memenuhi target habit bulanan sekolah.\n2. Tunjukkan kode voucher kepada petugas Koperasi Sekolah untuk penukaran barang / belanja.\n3. Voucher hanya dapat ditukarkan satu kali."),
         ];
 
         $availablePeriods = [];
@@ -381,13 +383,19 @@ class VoucherReportController extends Controller
     public function updateSettings(Request $request)
     {
         $request->validate([
-            'monthly_target_score' => 'required|numeric|min:0|max:100',
-            'voucher_reward_title' => 'required|string|max:255',
-            'voucher_reward_value' => 'required|string|max:255',
-            'voucher_terms'        => 'nullable|string',
+            'monthly_target_score'  => 'required|numeric|min:0|max:100',
+            'voucher_reward_amount' => 'required|integer|min:0|max:100000000',
+            'voucher_validity_days' => 'nullable|integer|min:1|max:365',
+            'voucher_reward_title'  => 'required|string|max:255',
+            'voucher_reward_value'  => 'required|string|max:255',
+            'voucher_terms'         => 'nullable|string',
         ]);
 
         Setting::updateOrCreate(['key' => 'monthly_target_score'], ['value' => (string) $request->monthly_target_score]);
+        Setting::updateOrCreate(['key' => 'voucher_reward_amount'], ['value' => (string) $request->voucher_reward_amount]);
+        if ($request->filled('voucher_validity_days')) {
+            Setting::updateOrCreate(['key' => 'voucher_validity_days'], ['value' => (string) $request->voucher_validity_days]);
+        }
         Setting::updateOrCreate(['key' => 'voucher_reward_title'], ['value' => $request->voucher_reward_title]);
         Setting::updateOrCreate(['key' => 'voucher_reward_value'], ['value' => $request->voucher_reward_value]);
         if ($request->has('voucher_terms')) {

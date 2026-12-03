@@ -41,3 +41,8 @@ Schedule::call(function () {
 
 // Pengingat otomatis penilai delegasi KPI mendekati akhir periode
 Schedule::command('kpi:remind-pending')->dailyAt('08:00');
+
+// Terbitkan otomatis voucher reward habit bulan sebelumnya setiap tanggal 5 pukul 00:15 WIB
+Schedule::command('habits:generate-vouchers')
+    ->monthlyOn(5, '00:15')
+    ->timezone('Asia/Jakarta');

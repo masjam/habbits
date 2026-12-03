@@ -187,6 +187,18 @@ class LaporanAndVoucherTest extends TestCase
             'skor_diperoleh' => 5000,
         ]);
 
+        // Update nominal reward & validity setting
+        $this->actingAs($this->admin)
+            ->post(route('admin.vouchers.settings'), [
+                'monthly_target_score' => 80,
+                'voucher_reward_amount' => 75000,
+                'voucher_validity_days' => 45,
+                'voucher_reward_title' => 'Voucher Apresiasi Target Habit',
+                'voucher_reward_value' => 'Voucher Belanja Koperasi Sekolah Rp 75.000',
+            ])
+            ->assertRedirect()
+            ->assertSessionHas('success');
+
         // Generate voucher
         $this->actingAs($this->admin)
             ->post(route('admin.vouchers.generate'), [
@@ -202,6 +214,7 @@ class LaporanAndVoucherTest extends TestCase
 
         $this->assertNotNull($voucher);
         $this->assertSame('active', $voucher->status);
+        $this->assertSame(75000.0, $voucher->getRewardNumericValue());
         $this->assertDatabaseHas('habit_voucher_logs', [
             'habit_voucher_id' => $voucher->id,
             'action' => 'generated',
@@ -295,5 +308,50 @@ class LaporanAndVoucherTest extends TestCase
             );
 
         $this->assertLessThan(25, count($queries), 'Query count for /admin/vouchers exceeded 25');
+    }
+
+    public function test_scheduled_voucher_generation_for_previous_month_and_koperasi_vouchers_page(): void
+    {
+        $prevMonth = Carbon::now('Asia/Jakarta')->subMonth();
+        $prevPeriod = $prevMonth->format('Y-m');
+
+        Setting::updateOrCreate(['key' => 'voucher_validity_days'], ['value' => '45']);
+
+        HabitLog::create([
+            'user_id' => $this->pegawaiA->id,
+            'habit_id' => $this->habit->id,
+            'tanggal' => $prevMonth->copy()->startOfMonth()->toDateString(),
+            'skor_diperoleh' => 5000,
+        ]);
+
+        $this->artisan('habits:generate-vouchers')->assertExitCode(0);
+
+        $voucher = HabitVoucher::where('user_id', $this->pegawaiA->id)
+            ->where('period', $prevPeriod)
+            ->first();
+
+        $this->assertNotNull($voucher);
+        $this->assertSame(
+            Carbon::now('Asia/Jakarta')->startOfDay()->addDays(45)->format('Y-m-d'),
+            $voucher->valid_until->format('Y-m-d')
+        );
+
+        // Plain user cannot access /koperasi/vouchers
+        $this->actingAs($this->pegawaiA)
+            ->getJson(route('koperasi.vouchers'))
+            ->assertStatus(403);
+
+        // Koperasi user can view /koperasi/vouchers
+        $koperasi = User::factory()->create(['password' => Hash::make('password')]);
+        $koperasi->assignRole('koperasi');
+
+        $this->actingAs($koperasi)
+            ->get(route('koperasi.vouchers', ['period' => $prevPeriod, 'status' => 'active']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Koperasi/Vouchers')
+                ->has('vouchers.data', 1)
+                ->where('vouchers.data.0.voucher_code', $voucher->voucher_code)
+            );
     }
 }

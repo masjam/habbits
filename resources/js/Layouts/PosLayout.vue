@@ -44,6 +44,7 @@ const sidebarGroups = computed(() => {
             title: 'Member',
             items: [
                 { icon: 'members', label: 'Member Koperasi', desc: 'Pegawai, wali murid, siswa & topup', routeName: 'koperasi.members', pattern: 'koperasi.members*' },
+                { icon: 'discounts', label: 'Voucher Habit', desc: 'Daftar voucher reward pegawai', routeName: 'koperasi.vouchers', pattern: 'koperasi.vouchers*' },
                 { icon: 'bon', label: 'BON / Piutang', desc: 'Catatan kasbon & pelunasan', routeName: 'koperasi.bon', pattern: 'koperasi.bon*' },
             ],
         },

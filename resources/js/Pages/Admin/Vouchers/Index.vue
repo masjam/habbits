@@ -46,6 +46,8 @@ const isSettingModalOpen = ref(false)
 const detailItem = ref(null)
 const settingForm = ref({
     monthly_target_score: props.settings?.monthly_target_score || 80,
+    voucher_reward_amount: Number(props.settings?.voucher_reward_amount ?? 50000),
+    voucher_validity_days: Number(props.settings?.voucher_validity_days ?? 30),
     voucher_reward_title: props.settings?.voucher_reward_title || 'Voucher Apresiasi Target Habit',
     voucher_reward_value: props.settings?.voucher_reward_value || 'Voucher Belanja Koperasi Sekolah Rp 50.000',
     voucher_terms: props.settings?.voucher_terms || '',
@@ -551,9 +553,22 @@ const inputClass = 'w-full px-3 py-2 text-xs rounded-xl border border-slate-200 
                 </div>
 
                 <div class="space-y-3">
-                    <div>
-                        <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Target Minimal Bulanan (%)</label>
-                        <input v-model="settingForm.monthly_target_score" type="number" step="0.1" min="0" max="100" required :class="inputClass" />
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Target Minimal (%)</label>
+                            <input v-model="settingForm.monthly_target_score" type="number" step="0.1" min="0" max="100" required :class="inputClass" />
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Nominal Reward (Rp)</label>
+                            <input v-model.number="settingForm.voucher_reward_amount" type="number" step="1000" min="0" required :class="inputClass" />
+                            <p class="mt-0.5 text-[11px] font-semibold text-primary-600 dark:text-primary-400">
+                                {{ formatRupiah(settingForm.voucher_reward_amount || 0) }}
+                            </p>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Masa Berlaku (Hari)</label>
+                            <input v-model.number="settingForm.voucher_validity_days" type="number" step="1" min="1" max="365" required :class="inputClass" />
+                        </div>
                     </div>
                     <div>
                         <label class="block text-xs font-semibold text-slate-600 dark:text-slate-300 mb-1">Judul Reward</label>

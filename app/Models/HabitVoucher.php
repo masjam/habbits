@@ -238,11 +238,13 @@ class HabitVoucher extends Model
         $monthName = $date->locale('id')->isoFormat('MMMM Y');
 
         $rewardTitle = Setting::get('voucher_reward_title', 'Voucher Apresiasi Target Habit');
-        $rewardValue = Setting::get('voucher_reward_value', 'Voucher Belanja Koperasi Sekolah Rp 50.000');
+        $rewardAmount = (float) Setting::get('voucher_reward_amount', 0);
+        $formattedNominal = number_format($rewardAmount > 0 ? $rewardAmount : 50000, 0, ',', '.');
+        $rewardValue = Setting::get('voucher_reward_value', "Voucher Belanja Koperasi Sekolah Rp {$formattedNominal}");
         $rewardDesc = Setting::get('voucher_reward_description', "Diberikan kepada {$user->name} atas pencapaian target habit sekolah periode {$monthName} ({$stats['achieved_percentage']}% / Target {$stats['target_percentage']}%). Dapat ditukarkan langsung ke bagian Koperasi Sekolah.");
 
-        $validityDays = (int) Setting::get('voucher_validity_days', 60);
-        $validUntil = $date->copy()->addDays($validityDays)->endOfMonth();
+        $validityDays = max(1, (int) Setting::get('voucher_validity_days', 30));
+        $validUntil = Carbon::now('Asia/Jakarta')->startOfDay()->addDays($validityDays);
 
         $voucher = self::where('user_id', $user->id)
             ->where('period', $period)
@@ -274,6 +276,7 @@ class HabitVoucher extends Model
                 'description'         => $rewardDesc,
                 'reward_title'        => $rewardTitle,
                 'reward_value'        => $rewardValue,
+                'discount_amount'     => $rewardAmount > 0 ? $rewardAmount : null,
                 'target_percentage'   => $stats['target_percentage'],
                 'achieved_percentage' => $stats['achieved_percentage'],
                 'total_score'         => $stats['total_score'],
