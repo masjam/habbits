@@ -29,8 +29,8 @@ class AttendanceTest extends TestCase
     {
         [, $token] = $this->actingAsApiUser();
 
-        Setting::set('attendance_mode_gps', '0');
-        Setting::set('attendance_mode_rfid', '1');
+        Setting::updateOrCreate(['key' => 'attendance_mode_gps'], ['value' => '0']);
+        Setting::updateOrCreate(['key' => 'attendance_mode_rfid'], ['value' => '1']);
         Setting::clearCache();
 
         $indexRes = $this->withToken($token)->getJson('/api/presensi');

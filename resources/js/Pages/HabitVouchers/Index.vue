@@ -400,7 +400,7 @@ const formatDate = (dateString) => {
                                         <span>Tempat Penukaran:</span>
                                     </span>
                                     <span class="font-black text-slate-800 dark:text-slate-100">{{ schoolSettings.redeem_location || 'Koperasi Sekolah' }}</span>
-                                </div>
+                                </div>  
                                 <p class="text-xs text-slate-600 dark:text-slate-300 pt-0.5">
                                     {{ currentVoucher.description }}
                                 </p>

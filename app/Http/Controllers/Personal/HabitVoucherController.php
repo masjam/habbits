@@ -54,7 +54,7 @@ class HabitVoucherController extends Controller
             'reward_title'       => Setting::get('voucher_reward_title', 'Voucher Apresiasi Target Habit'),
             'reward_value'       => Setting::get('voucher_reward_value', 'Voucher Belanja Koperasi Sekolah Rp 50.000'),
             'reward_description' => Setting::get('voucher_reward_description', 'Penghargaan resmi atas pencapaian dan kedisiplinan pembiasaan ibadah harian. Dapat ditukarkan langsung di Koperasi Sekolah.'),
-            'redeem_location'    => 'Koperasi Sekolah SD Muhammadiyah 1 Krian',
+            'redeem_location'    => 'Koperasi Sekolah SD Muhammadiyah Al Mujahidin',
             'terms'              => Setting::get('voucher_terms', "1. Voucher berhak diperoleh bagi seluruh pegawai yang memenuhi target habit yang ditetapkan oleh sekolah.\n2. Voucher diterbitkan secara resmi oleh Admin / Manajemen Sekolah.\n3. Voucher dapat ditukarkan langsung ke bagian Koperasi Sekolah dengan menunjukkan kode voucher atau kartu voucher ini kepada petugas koperasi.\n4. Voucher berlaku sesuai tanggal masa aktif yang tercantum pada kartu."),
         ];
 
