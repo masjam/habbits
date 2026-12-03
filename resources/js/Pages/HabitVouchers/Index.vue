@@ -2,6 +2,7 @@
 import { ref, computed } from 'vue'
 import { Head, router, usePage } from '@inertiajs/vue3'
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue'
+import Barcode128 from '@/Components/UI/Barcode128.vue'
 import { useConfirm } from '@/Composables/useConfirm'
 import { useToast } from '@/Composables/useToast'
 import { IconVoucher } from '@/Components/Icons'
@@ -339,7 +340,7 @@ const formatDate = (dateString) => {
             </div>
 
             <!-- ── CARD 2: VOUCHER PENGHARGAAN (TAMPILAN TIKET PREMIUM) ─────────── -->
-            <div v-if="currentVoucher" class="space-y-3">
+            <div v-if="currentVoucher" class="space-y-3 print:hidden">
                 <div class="flex items-center justify-between">
                     <h3 class="text-xs font-black uppercase tracking-wider text-slate-400">
                         Voucher Anda untuk Periode Ini:
@@ -464,9 +465,12 @@ const formatDate = (dateString) => {
                                 </span>
                             </div>
 
-                            <!-- Kode Voucher Besar -->
-                            <div class="w-full space-y-1">
+                            <!-- Kode Voucher Besar + Barcode Scan Koperasi -->
+                            <div class="w-full space-y-2">
                                 <span class="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">KODE VOUCHER KOPERASI</span>
+                                <div class="px-3 py-2 rounded-xl bg-white border border-slate-200 dark:border-slate-700">
+                                    <Barcode128 :value="currentVoucher.voucher_code" :height="38" />
+                                </div>
                                 <div class="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 border-2 border-dashed border-amber-500/60 font-mono text-base font-black text-slate-800 dark:text-slate-100 tracking-wider">
                                     {{ currentVoucher.voucher_code }}
                                 </div>
@@ -694,14 +698,69 @@ const formatDate = (dateString) => {
             </div>
 
         </div>
+
+        <!-- ── VERSI CETAK RINGKAS 3 x 10 CM (Hanya tampil saat print) ──────── -->
+        <div
+            v-if="currentVoucher"
+            class="print-voucher-ticket hidden print:flex items-stretch justify-between border border-slate-900 rounded-md bg-white text-black overflow-hidden"
+        >
+            <div class="flex-1 flex flex-col justify-between p-2 pr-2.5 min-w-0">
+                <div>
+                    <div class="text-[7px] font-extrabold uppercase tracking-wider text-slate-700 leading-tight">
+                        SAHABAT SDAM · KOPERASI SEKOLAH
+                    </div>
+                    <div class="text-[10px] font-black leading-tight truncate mt-0.5">
+                        {{ currentVoucher.reward_value }}
+                    </div>
+                </div>
+                <div class="text-[8px] leading-tight space-y-0.5">
+                    <div class="truncate">
+                        <span class="text-slate-600">Nama:</span>
+                        <strong class="ml-0.5">{{ user.name }}</strong>
+                    </div>
+                    <div class="flex items-center justify-between gap-2 text-[7.5px] text-slate-700">
+                        <span>Periode: {{ currentVoucher.period }}</span>
+                        <span>s/d {{ formatDate(currentVoucher.valid_until) }}</span>
+                    </div>
+                </div>
+            </div>
+            <div class="w-[4.1cm] shrink-0 border-l border-dashed border-slate-500 flex flex-col items-center justify-center px-2 py-1.5 bg-white">
+                <Barcode128 :value="currentVoucher.voucher_code" :height="32" />
+                <div class="mt-1 font-mono text-[7.5px] font-bold tracking-wider text-black text-center break-all leading-none">
+                    {{ currentVoucher.voucher_code }}
+                </div>
+            </div>
+        </div>
     </AuthenticatedLayout>
 </template>
 
 <style scoped>
 @media print {
-    body {
+    @page {
+        size: auto;
+        margin: 5mm;
+    }
+
+    :global(body *) {
+        visibility: hidden !important;
+    }
+
+    .print-voucher-ticket,
+    .print-voucher-ticket :deep(*) {
+        visibility: visible !important;
+    }
+
+    .print-voucher-ticket {
+        position: fixed !important;
+        top: 0 !important;
+        left: 0 !important;
+        width: 10cm !important;
+        height: 3cm !important;
+        box-sizing: border-box !important;
         background: #ffffff !important;
         color: #000000 !important;
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
     }
 }
 </style>
