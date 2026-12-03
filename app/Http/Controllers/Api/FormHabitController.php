@@ -29,6 +29,19 @@ class FormHabitController extends Controller
             $selectedDate = $today;
         }
 
+        if ($selectedDate->isFuture()) {
+            return response()->json(['success' => false, 'message' => 'Tidak bisa mengisi tanggal di masa depan.'], 422);
+        }
+
+        if ($selectedDate->month !== $today->month || $selectedDate->year !== $today->year) {
+            if ($today->day >= 6) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Batas waktu pengisian bulan lalu telah berakhir (maksimal tgl 5).',
+                ], 422);
+            }
+        }
+
         // Deteksi Mode Haid
         $isSedangHaid = false;
         $isTransisiSelesaiHaid = false;
@@ -102,6 +115,15 @@ class FormHabitController extends Controller
 
         if ($selectedDate->isFuture()) {
             return response()->json(['success' => false, 'message' => 'Tidak bisa mengisi tanggal di masa depan.'], 400);
+        }
+
+        if ($selectedDate->month !== $today->month || $selectedDate->year !== $today->year) {
+            if ($today->day >= 6) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'Batas waktu pengisian bulan lalu telah berakhir (maksimal tgl 5).',
+                ], 422);
+            }
         }
 
         $isSedangHaid = false;

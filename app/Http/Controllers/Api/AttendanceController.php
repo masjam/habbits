@@ -67,8 +67,27 @@ class AttendanceController extends Controller
                 'serverTime'         => Carbon::now()->format('H:i:s'),
                 'serverDate'         => Carbon::now()->locale('id')->isoFormat('dddd, D MMMM Y'),
                 'whatsapp_target'    => Setting::get('presensi_whatsapp_target'),
+                'attendance_modes'   => [
+                    'gps'         => $this->isGpsAttendanceEnabled(),
+                    'rfid'        => $this->isSettingEnabled('attendance_mode_rfid'),
+                    'fingerprint' => $this->isSettingEnabled('attendance_mode_fingerprint'),
+                ],
             ],
         ]);
+    }
+
+    private function isSettingEnabled(string $key, bool $default = false): bool
+    {
+        $val = Setting::get($key);
+        if ($val === null) {
+            return $default;
+        }
+        return $val === '1' || $val === 'true' || $val === true;
+    }
+
+    private function isGpsAttendanceEnabled(): bool
+    {
+        return $this->isSettingEnabled('attendance_mode_gps', true);
     }
 
     /**
@@ -76,6 +95,13 @@ class AttendanceController extends Controller
      */
     public function checkIn(Request $request)
     {
+        if (!$this->isGpsAttendanceEnabled()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Presensi berbasis GPS sedang dinonaktifkan oleh admin.',
+            ], 422);
+        }
+
         $user = Auth::user();
         $today = Carbon::today()->format('Y-m-d');
 
@@ -169,6 +195,13 @@ class AttendanceController extends Controller
      */
     public function checkOut(Request $request)
     {
+        if (!$this->isGpsAttendanceEnabled()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Presensi berbasis GPS sedang dinonaktifkan oleh admin.',
+            ], 422);
+        }
+
         $user = Auth::user();
         $today = Carbon::today()->format('Y-m-d');
 

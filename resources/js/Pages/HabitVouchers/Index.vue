@@ -377,7 +377,7 @@ const formatDate = (dateString) => {
                                 </div>
                                 <div>
                                     <p class="text-[10px] font-black uppercase tracking-widest text-amber-700 dark:text-amber-400 leading-none">
-                                        SD MUHAMMADIYAH 1 KRIAN
+                                        SD MUHAMMADIYAH AL MUJAHIDIN WONOSARI
                                     </p>
                                     <h4 class="text-lg sm:text-xl font-black text-slate-800 dark:text-slate-100 leading-tight mt-0.5">
                                         {{ currentVoucher.title }}

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -13,14 +14,27 @@ class HistoryController extends Controller
     {
         $user = Auth::user();
 
-        // Fetch the sum of scores per day for the authenticated user
-        // Ordered by newest date first, limited to the last 60 days
-        $history = DB::table('habit_logs')
+        $query = DB::table('habit_logs')
             ->select(DB::raw('DATE(tanggal) as tanggal'), DB::raw('SUM(skor_diperoleh) as total_skor'))
-            ->where('user_id', $user->id)
+            ->where('user_id', $user->id);
+
+        if ($request->filled('month')) {
+            try {
+                $month = Carbon::parse($request->input('month') . '-01');
+                $query->whereBetween('tanggal', [
+                    $month->copy()->startOfMonth()->format('Y-m-d'),
+                    $month->copy()->endOfMonth()->format('Y-m-d'),
+                ]);
+            } catch (\Throwable $e) {
+                $query->limit(60);
+            }
+        } else {
+            $query->limit(60);
+        }
+
+        $history = $query
             ->groupBy(DB::raw('DATE(tanggal)'))
             ->orderBy('tanggal', 'desc')
-            ->limit(60)
             ->get();
 
         return response()->json([
