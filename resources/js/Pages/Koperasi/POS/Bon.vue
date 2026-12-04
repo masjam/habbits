@@ -8,9 +8,13 @@ const props = defineProps({
         type: Object,
         default: () => ({ data: [], links: [] }),
     },
+    topupLogs: {
+        type: Array,
+        default: () => [],
+    },
     stats: {
         type: Object,
-        default: () => ({ total_active_bon: 0, total_paid_bon: 0, active_transactions: 0 }),
+        default: () => ({ total_active_bon: 0, total_paid_bon: 0, active_transactions: 0, total_topup_debt: 0, topup_count: 0 }),
     },
     filters: {
         type: Object,
@@ -87,7 +91,7 @@ const settleAllForCustomer = (trx) => {
             </div>
 
             <!-- Stats -->
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
                 <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
                     <p class="text-xs font-semibold text-slate-500">Total Piutang BON Aktif</p>
                     <p class="text-2xl font-black text-amber-600 mt-1">{{ formatRupiah(stats.total_active_bon) }}</p>
@@ -99,6 +103,10 @@ const settleAllForCustomer = (trx) => {
                 <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
                     <p class="text-xs font-semibold text-slate-500">Nota Belum Lunas</p>
                     <p class="text-2xl font-black text-slate-900 mt-1">{{ stats.active_transactions }}</p>
+                </div>
+                <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
+                    <p class="text-xs font-semibold text-slate-500">Utang Deposit Top Up Kartu</p>
+                    <p class="text-2xl font-black text-sky-700 mt-1">{{ formatRupiah(stats.total_topup_debt) }}</p>
                 </div>
             </div>
 
@@ -194,6 +202,57 @@ const settleAllForCustomer = (trx) => {
                         />
                         <span v-else class="px-3 py-1 rounded text-xs text-slate-400" v-html="link.label"></span>
                     </template>
+                </div>
+            </div>
+
+            <!-- Riwayat Top Up Kartu (Utang Deposit Saldo Member / Pegawai) -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
+                <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between gap-2">
+                    <div>
+                        <h2 class="text-sm font-black text-slate-900">Riwayat Top Up Kartu RFID (Utang Deposit Saldo)</h2>
+                        <p class="text-[11px] text-slate-500">Catatan setoran top up saldo kartu member & pegawai yang menjadi kewajiban/deposit koperasi.</p>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-full text-[11px] font-bold bg-sky-50 text-sky-700 border border-sky-200">
+                        {{ topupLogs.length }} Transaksi
+                    </span>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse text-xs">
+                        <thead>
+                            <tr class="bg-slate-50 border-b border-slate-200 text-slate-600 font-bold">
+                                <th class="px-4 py-2.5">Referensi &amp; Waktu</th>
+                                <th class="px-4 py-2.5">Pelanggan</th>
+                                <th class="px-4 py-2.5 text-right">Nominal Top Up</th>
+                                <th class="px-4 py-2.5 text-right">Saldo Setelah</th>
+                                <th class="px-4 py-2.5">Keterangan &amp; Petugas</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            <tr v-if="!topupLogs.length">
+                                <td colspan="5" class="px-4 py-6 text-center text-slate-400">Belum ada transaksi top up kartu.</td>
+                            </tr>
+                            <tr v-for="log in topupLogs" :key="`topup-${log.id}`" class="hover:bg-slate-50/70">
+                                <td class="px-4 py-2.5">
+                                    <div class="font-mono font-bold text-slate-900">{{ log.reference_id }}</div>
+                                    <div class="text-[11px] text-slate-400">{{ log.created_at }}</div>
+                                </td>
+                                <td class="px-4 py-2.5">
+                                    <div class="font-bold text-slate-800">{{ log.customer_name }}</div>
+                                    <div class="text-[11px] text-slate-400">{{ log.customer_type }} · {{ log.customer_code }}</div>
+                                </td>
+                                <td class="px-4 py-2.5 text-right font-black text-sky-700 tabular-nums">
+                                    +{{ formatRupiah(log.amount) }}
+                                </td>
+                                <td class="px-4 py-2.5 text-right font-semibold text-slate-700 tabular-nums">
+                                    {{ formatRupiah(log.balance_after) }}
+                                </td>
+                                <td class="px-4 py-2.5 text-slate-600">
+                                    <div>{{ log.description || '-' }}</div>
+                                    <div class="text-[11px] text-slate-400">Petugas: {{ log.operator_name }}</div>
+                                </td>
+                            </tr>
+                        </tbody>
+                    </table>
                 </div>
             </div>
         </div>

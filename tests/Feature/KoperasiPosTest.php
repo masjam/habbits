@@ -375,4 +375,67 @@ class KoperasiPosTest extends TestCase
             'difference'      => 5,
         ]);
     }
+
+    public function test_store_product_prevents_duplicate_barcode(): void
+    {
+        $existing = \App\Models\CoopProduct::create([
+            'name'       => 'Le Mineral Galon',
+            'barcode'    => '8996001300101',
+            'category'   => 'Minuman',
+            'price'      => 22000,
+            'cost_price' => 20000,
+            'stock'      => 15,
+            'unit'       => 'Galon',
+        ]);
+
+        // Tambah produk baru dengan barcode sama -> ditolak
+        $response = $this->actingAs($this->koperasiUser)->post(route('koperasi.products.store'), [
+            'name'     => 'Air Galon Duplikat',
+            'barcode'  => '8996001300101',
+            'category' => 'Minuman',
+            'price'    => 22000,
+            'stock'    => 10,
+        ]);
+        $response->assertSessionHasErrors('barcode');
+
+        // Edit produk yang sama dengan barcodenya sendiri -> diperbolehkan
+        $updateResponse = $this->actingAs($this->koperasiUser)->post(route('koperasi.products.store'), [
+            'id'       => $existing->id,
+            'name'     => 'Le Mineral Galon 15L',
+            'barcode'  => '8996001300101',
+            'category' => 'Minuman',
+            'price'    => 23000,
+            'stock'    => 20,
+        ]);
+        $updateResponse->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('coop_products', [
+            'id'   => $existing->id,
+            'name' => 'Le Mineral Galon 15L',
+        ]);
+    }
+
+    public function test_topup_appears_in_today_income_and_bon_utang_piutang(): void
+    {
+        $pegawai = \App\Models\User::factory()->create(['coop_balance' => 0]);
+        $pegawai->assignRole('user');
+
+        $this->actingAs($this->koperasiUser)->post(route('koperasi.members.topup-user', $pegawai->id), [
+            'amount' => 50000,
+            'notes'  => 'Top up tunai di kasir',
+        ])->assertRedirect();
+
+        $posResponse = $this->actingAs($this->koperasiUser)->get(route('koperasi.pos'));
+        $posResponse->assertStatus(200);
+        $posResponse->assertInertia(fn ($page) => $page
+            ->where('todayStats.topup_amount', 50000)
+            ->where('todayStats.total_income_today', 50000)
+        );
+
+        $bonResponse = $this->actingAs($this->koperasiUser)->get(route('koperasi.bon'));
+        $bonResponse->assertStatus(200);
+        $bonResponse->assertInertia(fn ($page) => $page
+            ->where('stats.total_topup_debt', 50000)
+            ->has('topupLogs', 1)
+        );
+    }
 }

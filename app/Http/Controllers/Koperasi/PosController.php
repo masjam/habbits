@@ -21,6 +21,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Maatwebsite\Excel\Facades\Excel;
 
@@ -168,6 +169,10 @@ class PosController extends Controller
         $todayRfidAmount = (clone $todayTrxQuery)->sum('rfid_paid_amount');
         $todayCashAmount = (clone $todayTrxQuery)->sum('cash_paid_amount');
 
+        $todayTopupQuery = CoopBalanceLog::where('type', 'topup')->whereDate('created_at', $today);
+        $todayTopupCount = (clone $todayTopupQuery)->count();
+        $todayTopupAmount = (float) (clone $todayTopupQuery)->sum('amount');
+
         // Tambahkan juga jika ada voucher redeemed langsung lama
         $legacyVoucherCount = HabitVoucher::whereNotNull('claimed_at')
             ->whereDate('claimed_at', $today)
@@ -236,8 +241,11 @@ class PosController extends Controller
                 'total_gross'     => (float) $todayTotalGross,
                 'voucher_used'    => (float) $todayVoucherAmount,
                 'rfid_used'       => (float) $todayRfidAmount,
-                'cash_received'   => (float) $todayCashAmount,
-                'voucher_claimed' => max($todaySalesCount, $legacyVoucherCount),
+                'cash_received'      => (float) $todayCashAmount,
+                'topup_count'        => $todayTopupCount,
+                'topup_amount'       => $todayTopupAmount,
+                'total_income_today' => (float) $todayCashAmount + $todayTopupAmount,
+                'voucher_claimed'    => max($todaySalesCount, $legacyVoucherCount),
                 'date'            => $today->locale('id')->isoFormat('dddd, D MMMM Y'),
             ],
             'recentTransactions' => $recentTransactions,
@@ -1066,12 +1074,14 @@ class PosController extends Controller
 
         $products = $query->paginate(20)->withQueryString();
         $categories = CoopProduct::distinct()->pluck('category')->filter()->values();
+        $catalogProducts = CoopProduct::orderBy('name')->get(['id', 'name', 'barcode', 'category', 'price', 'cost_price', 'stock', 'unit']);
 
         return Inertia::render('Koperasi/POS/Products', [
-            'products'   => $products,
-            'categories' => $categories,
-            'filters'    => ['search' => $search, 'category' => $category],
-            'cashier'    => auth()->user(),
+            'products'        => $products,
+            'categories'      => $categories,
+            'catalogProducts' => $catalogProducts,
+            'filters'         => ['search' => $search, 'category' => $category],
+            'cashier'         => auth()->user(),
         ]);
     }
 
@@ -1080,23 +1090,33 @@ class PosController extends Controller
      */
     public function storeProduct(Request $request)
     {
+        $barcode = trim((string) $request->input('barcode', '')) ?: null;
+        $request->merge(['barcode' => $barcode]);
+
         $request->validate([
-            'id'       => 'nullable|exists:coop_products,id',
-            'name'     => 'required|string|max:255',
-            'barcode'  => 'nullable|string|max:100',
-            'category' => 'required|string|max:100',
-            'price'    => 'required|numeric|min:0',
+            'id'         => 'nullable|exists:coop_products,id',
+            'name'       => 'required|string|max:255',
+            'barcode'    => [
+                'nullable',
+                'string',
+                'max:100',
+                Rule::unique('coop_products', 'barcode')->ignore($request->id),
+            ],
+            'category'   => 'required|string|max:100',
+            'price'      => 'required|numeric|min:0',
             'cost_price' => 'nullable|numeric|min:0',
-            'stock'    => 'required|integer|min:0',
-            'unit'     => 'nullable|string|max:50',
+            'stock'      => 'required|integer|min:0',
+            'unit'       => 'nullable|string|max:50',
+        ], [
+            'barcode.unique' => 'Barcode / SKU sudah terdaftar pada produk lain di katalog.',
         ]);
 
         CoopProduct::updateOrCreate(
             ['id' => $request->id],
             [
-                'name'       => $request->name,
-                'barcode'    => $request->barcode,
-                'category'   => $request->category,
+                'name'       => trim((string) $request->name),
+                'barcode'    => $barcode,
+                'category'   => trim((string) $request->category),
                 'price'      => $request->price,
                 'cost_price' => $request->cost_price ?: 0,
                 'stock'      => $request->stock,

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Koperasi;
 
 use App\Http\Controllers\Controller;
+use App\Models\CoopBalanceLog;
 use App\Models\CoopBonPayment;
 use App\Models\CoopMember;
 use App\Models\CoopTransaction;
@@ -300,12 +301,45 @@ class MemberBonController extends Controller
         $totalPaidBon = (float) CoopTransaction::where('bon_amount', '>', 0)->sum('bon_paid_amount');
         $activeDebtorCount = (clone $activeBonQuery)->count();
 
+        // Utang Titipan Saldo Kartu (Top Up)
+        $totalTopupDebt = (float) User::nonAdmin()->sum('coop_balance') + (float) CoopMember::sum('coop_balance');
+        $topupLogsQuery = CoopBalanceLog::with(['user', 'member', 'operator'])
+            ->where('type', 'topup')
+            ->orderByDesc('created_at');
+
+        if ($search !== '') {
+            $topupLogsQuery->where(function ($q) use ($search) {
+                $q->where('reference_id', 'like', "%{$search}%")
+                  ->orWhereHas('user', fn($uq) => $uq->where('name', 'like', "%{$search}%")->orWhere('nip', 'like', "%{$search}%"))
+                  ->orWhereHas('member', fn($mq) => $mq->where('name', 'like', "%{$search}%")->orWhere('member_code', 'like', "%{$search}%"));
+            });
+        }
+
+        $topupLogs = $topupLogsQuery->limit(50)->get()->map(function ($log) {
+            $isMember = $log->member_id !== null;
+            return [
+                'id'            => $log->id,
+                'reference_id'  => $log->reference_id ?: ('TOPUP-' . $log->id),
+                'customer_name' => $log->user?->name ?? $log->member?->name ?? 'Pelanggan',
+                'customer_code' => $log->user?->nip ?? $log->member?->member_code ?? '-',
+                'customer_type' => $isMember ? ($log->member?->type_label ?? 'Member') : ($log->user?->divisi ?: 'Pegawai'),
+                'amount'        => (float) $log->amount,
+                'balance_after' => (float) $log->balance_after,
+                'description'   => $log->description,
+                'operator_name' => $log->operator?->name ?: 'Kasir',
+                'created_at'    => $log->created_at->format('d M Y, H:i'),
+            ];
+        });
+
         return Inertia::render('Koperasi/POS/Bon', [
             'transactions' => $transactions,
+            'topupLogs'    => $topupLogs,
             'stats'        => [
                 'total_active_bon'    => $totalActiveBon,
                 'total_paid_bon'      => $totalPaidBon,
                 'active_transactions' => $activeDebtorCount,
+                'total_topup_debt'    => $totalTopupDebt,
+                'topup_count'         => $topupLogs->count(),
             ],
             'filters'      => [
                 'status' => $status,

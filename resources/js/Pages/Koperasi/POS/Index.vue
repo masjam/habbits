@@ -554,6 +554,14 @@ onUnmounted(() => {
                     <span class="text-slate-500">Tunai:</span>
                     <span class="ml-1 font-semibold text-slate-700">{{ formatRupiah(todayStats?.cash_received || 0) }}</span>
                 </div>
+                <div class="hidden sm:block">
+                    <span class="text-slate-500">Top Up:</span>
+                    <span class="ml-1 font-semibold text-sky-700">{{ formatRupiah(todayStats?.topup_amount || 0) }}</span>
+                </div>
+                <div>
+                    <span class="text-slate-500">Pemasukan Hari Ini:</span>
+                    <span class="ml-1 font-bold text-teal-700">{{ formatRupiah(todayStats?.total_income_today || 0) }}</span>
+                </div>
                 <div class="hidden md:block">
                     <span class="text-slate-500">RFID:</span>
                     <span class="ml-1 font-semibold text-slate-700">{{ formatRupiah(todayStats?.rfid_used || 0) }}</span>

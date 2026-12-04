@@ -1,5 +1,5 @@
 <script setup>
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { Head, useForm, router, Link } from '@inertiajs/vue3'
 import PosLayout from '@/Layouts/PosLayout.vue'
 
@@ -9,6 +9,10 @@ const props = defineProps({
         default: () => ({ data: [], links: [] }),
     },
     categories: {
+        type: Array,
+        default: () => [],
+    },
+    catalogProducts: {
         type: Array,
         default: () => [],
     },
@@ -34,6 +38,7 @@ const applyFilter = () => {
 // ─── Add / Edit Product Modal ───
 const showModal = ref(false)
 const isEditing = ref(false)
+const isCustomCategory = ref(false)
 const productForm = useForm({
     id: null,
     name: '',
@@ -45,10 +50,22 @@ const productForm = useForm({
     unit: 'Pcs',
 })
 
+const resetProductForm = () => {
+    productForm.clearErrors()
+    productForm.id = null
+    productForm.name = ''
+    productForm.barcode = ''
+    productForm.category = props.categories[0] || ''
+    productForm.price = 0
+    productForm.cost_price = 0
+    productForm.stock = 50
+    productForm.unit = 'Pcs'
+    isCustomCategory.value = props.categories.length === 0
+}
+
 const openAddModal = () => {
     isEditing.value = false
-    productForm.reset()
-    productForm.category = props.categories[0] || 'ATK & Buku'
+    resetProductForm()
     showModal.value = true
 }
 
@@ -58,6 +75,7 @@ const openEditModal = (p) => {
     productForm.name = p.name
     productForm.barcode = p.barcode || ''
     productForm.category = p.category
+    isCustomCategory.value = !!p.category && !props.categories.includes(p.category)
     productForm.price = p.price
     productForm.cost_price = p.cost_price || 0
     productForm.stock = p.stock
@@ -65,11 +83,37 @@ const openEditModal = (p) => {
     showModal.value = true
 }
 
+const handleCategorySelect = (e) => {
+    if (e.target.value === '__new__') {
+        isCustomCategory.value = true
+        productForm.category = ''
+    } else {
+        productForm.category = e.target.value
+    }
+}
+
+const duplicateBarcodeProduct = computed(() => {
+    const code = String(productForm.barcode || '').trim().toLowerCase()
+    if (!code) return null
+    return props.catalogProducts.find(
+        (p) => p.id !== productForm.id && String(p.barcode || '').trim().toLowerCase() === code
+    ) || null
+})
+
+const similarNameProducts = computed(() => {
+    const keyword = String(productForm.name || '').trim().toLowerCase()
+    if (keyword.length < 3) return []
+    return props.catalogProducts
+        .filter((p) => p.id !== productForm.id && String(p.name || '').toLowerCase().includes(keyword))
+        .slice(0, 5)
+})
+
 const saveProduct = () => {
     productForm.post(route('koperasi.products.store'), {
         preserveScroll: true,
         onSuccess: () => {
             showModal.value = false
+            resetProductForm()
         },
     })
 }
@@ -297,15 +341,76 @@ const formatRupiah = (val) => {
                     <div>
                         <label class="block text-slate-600 font-bold mb-1">Nama Produk</label>
                         <input type="text" v-model="productForm.name" required class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-500 focus:bg-white" />
+                        <div
+                            v-if="similarNameProducts.length > 0"
+                            class="mt-1.5 p-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 space-y-1"
+                        >
+                            <div class="font-bold">Potensi produk sudah ada di katalog:</div>
+                            <div
+                                v-for="item in similarNameProducts"
+                                :key="`sim-${item.id}`"
+                                class="flex items-center justify-between gap-2 py-0.5 border-t border-amber-200/70"
+                            >
+                                <span class="truncate">
+                                    <strong>{{ item.name }}</strong>
+                                    <span class="text-amber-700"> · {{ item.barcode || 'Tanpa Barcode' }} · Stok {{ item.stock }}</span>
+                                </span>
+                                <button
+                                    type="button"
+                                    @click="openEditModal(item)"
+                                    class="shrink-0 font-bold text-emerald-700 hover:underline cursor-pointer"
+                                >
+                                    Edit
+                                </button>
+                            </div>
+                        </div>
                     </div>
                     <div class="grid grid-cols-2 gap-3">
                         <div>
                             <label class="block text-slate-600 font-bold mb-1">Barcode / SKU</label>
-                            <input type="text" v-model="productForm.barcode" class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-500 font-mono focus:bg-white" />
+                            <input
+                                type="text"
+                                v-model="productForm.barcode"
+                                class="w-full px-3 py-2 bg-slate-50 border rounded-xl text-slate-900 focus:outline-none font-mono focus:bg-white"
+                                :class="duplicateBarcodeProduct || productForm.errors.barcode ? 'border-rose-500 focus:border-rose-500' : 'border-slate-300 focus:border-emerald-500'"
+                            />
+                            <p v-if="duplicateBarcodeProduct" class="mt-1 text-[11px] font-semibold text-rose-600">
+                                Barcode sudah dipakai oleh: {{ duplicateBarcodeProduct.name }}
+                            </p>
+                            <p v-else-if="productForm.errors.barcode" class="mt-1 text-[11px] font-semibold text-rose-600">
+                                {{ productForm.errors.barcode }}
+                            </p>
                         </div>
                         <div>
-                            <label class="block text-slate-600 font-bold mb-1">Kategori</label>
-                            <input type="text" v-model="productForm.category" required class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-500 focus:bg-white" />
+                            <div class="flex items-center justify-between mb-1">
+                                <label class="block text-slate-600 font-bold">Kategori</label>
+                                <button
+                                    v-if="isCustomCategory && categories.length > 0"
+                                    type="button"
+                                    @click="isCustomCategory = false; productForm.category = categories[0]"
+                                    class="text-[11px] font-semibold text-emerald-600 hover:underline cursor-pointer"
+                                >
+                                    Pilih dari daftar
+                                </button>
+                            </div>
+                            <select
+                                v-if="!isCustomCategory && categories.length > 0"
+                                :value="productForm.category"
+                                @change="handleCategorySelect"
+                                required
+                                class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-500 focus:bg-white cursor-pointer"
+                            >
+                                <option v-for="cat in categories" :key="cat" :value="cat">{{ cat }}</option>
+                                <option value="__new__">+ Tambah kategori baru...</option>
+                            </select>
+                            <input
+                                v-else
+                                type="text"
+                                v-model="productForm.category"
+                                placeholder="Ketik nama kategori baru..."
+                                required
+                                class="w-full px-3 py-2 bg-slate-50 border border-slate-300 rounded-xl text-slate-900 focus:outline-none focus:border-emerald-500 focus:bg-white"
+                            />
                         </div>
                     </div>
                     <div class="grid grid-cols-2 gap-3">
@@ -331,7 +436,7 @@ const formatRupiah = (val) => {
 
                     <div class="flex gap-2 pt-3">
                         <button type="button" @click="showModal = false" class="w-1/3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold transition-colors">Batal</button>
-                        <button type="submit" :disabled="productForm.processing" class="w-2/3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold transition-colors shadow-xs">Simpan Produk</button>
+                        <button type="submit" :disabled="productForm.processing || !!duplicateBarcodeProduct" class="w-2/3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold transition-colors shadow-xs">Simpan Produk</button>
                     </div>
                 </form>
             </div>
