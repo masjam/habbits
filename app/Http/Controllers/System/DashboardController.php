@@ -259,9 +259,11 @@ class DashboardController extends Controller
         if ($yesterday->gte($startAllowed)) {
             $filledDates = HabitLog::where('user_id', $targetUserId)
                 ->whereBetween('tanggal', [$startAllowed->format('Y-m-d'), $yesterday->format('Y-m-d')])
-                ->pluck('tanggal')
+                ->selectRaw('DATE(tanggal) as log_date')
+                ->groupByRaw('DATE(tanggal)')
+                ->havingRaw('SUM(skor_diperoleh) > 0')
+                ->pluck('log_date')
                 ->map(fn($d) => Carbon::parse($d)->format('Y-m-d'))
-                ->unique()
                 ->toArray();
 
             $currentDate = $startAllowed->copy();

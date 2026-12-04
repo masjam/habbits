@@ -276,7 +276,7 @@ class HabitVoucher extends Model
                 'description'         => $rewardDesc,
                 'reward_title'        => $rewardTitle,
                 'reward_value'        => $rewardValue,
-                'discount_amount'     => $rewardAmount > 0 ? $rewardAmount : null,
+                'discount_amount'     => max(0, $rewardAmount),
                 'target_percentage'   => $stats['target_percentage'],
                 'achieved_percentage' => $stats['achieved_percentage'],
                 'total_score'         => $stats['total_score'],

@@ -88,6 +88,17 @@ const formatMissedDate = (dateStr) => {
         return dateStr
     }
 }
+
+const formatShortMissedDate = (dateStr) => {
+    try {
+        return new Date(`${dateStr}T00:00:00`).toLocaleDateString('id-ID', {
+            day: 'numeric',
+            month: 'short',
+        })
+    } catch {
+        return dateStr
+    }
+}
 const quickAttendance = () => {
     if (!att.value || isChecking.value) return
     router.visit(route('attendance.index'))
@@ -499,8 +510,23 @@ const teacherItems = computed(() => {
                     </span>
                 </div>
                 <p class="text-xs text-amber-800 dark:text-amber-300 mt-1">
-                    Klik untuk melengkapi tanggal yang terlewat bulan ini.
+                    Tanggal nilai 0 / belum diisi:
                 </p>
+                <div class="flex flex-wrap gap-1 mt-1.5">
+                    <span
+                        v-for="date in missedDates.slice(0, 8)"
+                        :key="date"
+                        class="px-1.5 py-0.5 rounded-md text-[11px] font-medium bg-amber-100 dark:bg-amber-900/50 text-amber-900 dark:text-amber-100 border border-amber-200/80 dark:border-amber-800/60"
+                    >
+                        {{ formatShortMissedDate(date) }}
+                    </span>
+                    <span
+                        v-if="missedDates.length > 8"
+                        class="px-1.5 py-0.5 rounded-md text-[11px] font-medium text-amber-800 dark:text-amber-300"
+                    >
+                        +{{ missedDates.length - 8 }} lainnya
+                    </span>
+                </div>
             </button>
             <NotificationsCard class="flex-1 min-h-[180px]" />
             <div v-if="dashboard.announcement" class="bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/50 rounded-2xl p-3.5 shrink-0">
