@@ -378,6 +378,33 @@ class VoucherReportController extends Controller
     }
 
     /**
+     * Batalkan penerbitan voucher yang belum ditukarkan oleh Admin.
+     */
+    public function cancel(Request $request, HabitVoucher $voucher)
+    {
+        $result = DB::transaction(function () use ($voucher) {
+            $locked = HabitVoucher::where('id', $voucher->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->isRedeemed() || !empty($locked->transaction_code)) {
+                return [
+                    'type' => 'error',
+                    'message' => "Voucher {$locked->voucher_code} sudah ditukarkan atau terikat transaksi dan tidak dapat dibatalkan penerbitannya.",
+                ];
+            }
+
+            $code = $locked->voucher_code;
+            $locked->delete();
+
+            return [
+                'type' => 'success',
+                'message' => "Penerbitan voucher {$code} berhasil dibatalkan.",
+            ];
+        });
+
+        return redirect()->back()->with($result['type'], $result['message']);
+    }
+
+    /**
      * Update pengaturan reward voucher oleh Admin.
      */
     public function updateSettings(Request $request)

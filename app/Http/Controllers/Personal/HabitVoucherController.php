@@ -4,10 +4,13 @@ namespace App\Http\Controllers\Personal;
 
 use App\Http\Controllers\Controller;
 use App\Models\HabitVoucher;
+use App\Models\HabitVoucherLog;
 use App\Models\Setting;
+use App\Models\User;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 
 class HabitVoucherController extends Controller
@@ -97,6 +100,7 @@ class HabitVoucherController extends Controller
                 'generated_at'        => $currentVoucher->generated_at ? $currentVoucher->generated_at->format('d M Y, H:i') : null,
                 'valid_until'         => $currentVoucher->valid_until ? $currentVoucher->valid_until->format('d M Y') : null,
                 'is_expired'          => $currentVoucher->isExpired(),
+                'is_rfid_converted'   => str_starts_with((string) $currentVoucher->transaction_code, 'TOPUP-VCR-'),
             ] : null,
             'voucherHistory'     => $voucherHistory->map(fn($v) => [
                 'id'                  => $v->id,
@@ -111,6 +115,8 @@ class HabitVoucherController extends Controller
                 'is_redeemed'         => $v->isRedeemed(),
                 'claimed_at'          => $v->claimed_at ? $v->claimed_at->format('d M Y, H:i') : null,
                 'valid_until'         => $v->valid_until ? $v->valid_until->format('d M Y') : null,
+                'is_expired'          => $v->isExpired(),
+                'is_rfid_converted'   => str_starts_with((string) $v->transaction_code, 'TOPUP-VCR-'),
             ]),
             'schoolSettings'     => $schoolSettings,
             'availablePeriods'   => $availablePeriods,
@@ -175,5 +181,80 @@ class HabitVoucherController extends Controller
 
         $formattedAmount = 'Rp ' . number_format($voucher->getRewardNumericValue(), 0, ',', '.');
         return redirect()->back()->with('success', "Alhamdulillah! Voucher {$voucher->voucher_code} senilai {$formattedAmount} berhasil ditransfer menjadi Saldo Kartu RFID Presensi Anda. Saldo sekarang: Rp " . number_format($user->coop_balance, 0, ',', '.') . ".");
+    }
+
+    /**
+     * Pegawai membatalkan transfer reward/voucher ke Saldo Kartu RFID selama saldo belum terpakai.
+     */
+    public function revertFromRfid(Request $request, HabitVoucher $voucher)
+    {
+        $user = Auth::user();
+
+        if ($voucher->user_id !== $user->id) {
+            abort(403, 'Anda tidak berhak membatalkan transfer voucher ini.');
+        }
+
+        $result = DB::transaction(function () use ($voucher, $user) {
+            $lockedVoucher = HabitVoucher::where('id', $voucher->id)->lockForUpdate()->firstOrFail();
+            $lockedUser = User::where('id', $user->id)->lockForUpdate()->firstOrFail();
+
+            if (!$lockedVoucher->isRedeemed() || !str_starts_with((string) $lockedVoucher->transaction_code, 'TOPUP-VCR-')) {
+                return [
+                    'type' => 'warning',
+                    'message' => 'Voucher ini tidak berstatus hasil transfer ke Saldo Kartu RFID.',
+                ];
+            }
+
+            if ($lockedVoucher->isExpired()) {
+                return [
+                    'type' => 'error',
+                    'message' => 'Masa berlaku voucher telah berakhir sehingga transfer tidak dapat dibatalkan.',
+                ];
+            }
+
+            $amount = (float) ($lockedVoucher->discount_amount > 0
+                ? $lockedVoucher->discount_amount
+                : $lockedVoucher->getRewardNumericValue());
+
+            if ((float) $lockedUser->coop_balance < $amount) {
+                return [
+                    'type' => 'error',
+                    'message' => 'Saldo Kartu RFID Anda tidak mencukupi untuk membatalkan transfer voucher (saldo sudah terpakai sebagian/seluruhnya).',
+                ];
+            }
+
+            $lockedUser->deductCoopBalance(
+                $amount,
+                'voucher_conversion_reversal',
+                $lockedVoucher->voucher_code,
+                "Pembatalan transfer {$lockedVoucher->title} dari Saldo Kartu RFID",
+                $lockedUser
+            );
+
+            $lockedVoucher->update([
+                'status'           => 'active',
+                'claimed_at'       => null,
+                'redeemed_by'      => null,
+                'redemption_notes' => null,
+                'discount_amount'  => max(0, $lockedVoucher->getRewardNumericValue()),
+                'transaction_code' => null,
+            ]);
+
+            HabitVoucherLog::create([
+                'habit_voucher_id' => $lockedVoucher->id,
+                'actor_id'         => $lockedUser->id,
+                'action'           => 'rfid_reverted',
+                'notes'            => 'Pegawai membatalkan transfer reward ke Saldo Kartu RFID',
+                'created_at'       => now(),
+            ]);
+
+            $formattedAmount = 'Rp ' . number_format($amount, 0, ',', '.');
+            return [
+                'type' => 'success',
+                'message' => "Transfer voucher {$lockedVoucher->voucher_code} ({$formattedAmount}) ke Saldo Kartu RFID berhasil dibatalkan. Voucher kembali aktif.",
+            ];
+        });
+
+        return redirect()->back()->with($result['type'], $result['message']);
     }
 }

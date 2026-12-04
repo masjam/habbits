@@ -48,6 +48,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/habit/vouchers', [\App\Http\Controllers\Personal\HabitVoucherController::class, 'index'])->name('habit.vouchers');
     Route::post('/habit/vouchers/{voucher}/claim', [\App\Http\Controllers\Personal\HabitVoucherController::class, 'claim'])->name('habit.vouchers.claim');
     Route::post('/habit/vouchers/{voucher}/convert-to-rfid', [\App\Http\Controllers\Personal\HabitVoucherController::class, 'convertToRfid'])->name('habit.vouchers.convert-to-rfid');
+    Route::post('/habit/vouchers/{voucher}/revert-rfid', [\App\Http\Controllers\Personal\HabitVoucherController::class, 'revertFromRfid'])->name('habit.vouchers.revert-rfid');
     
     Route::get('/rekap-quran', [\App\Http\Controllers\Personal\QuranRecapController::class, 'index'])->name('quran.recap');
     
@@ -179,6 +180,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/vouchers/generate', [\App\Http\Controllers\Admin\VoucherReportController::class, 'generate'])->name('admin.vouchers.generate');
         Route::post('/vouchers/redeem', [\App\Http\Controllers\Admin\VoucherReportController::class, 'redeem'])->name('admin.vouchers.redeem');
         Route::post('/vouchers/{voucher}/unredeem', [\App\Http\Controllers\Admin\VoucherReportController::class, 'unredeem'])->name('admin.vouchers.unredeem');
+        Route::post('/vouchers/{voucher}/cancel', [\App\Http\Controllers\Admin\VoucherReportController::class, 'cancel'])->name('admin.vouchers.cancel');
         Route::post('/vouchers/settings', [\App\Http\Controllers\Admin\VoucherReportController::class, 'updateSettings'])->name('admin.vouchers.settings');
         
         // Letakkan rute statis sebelum wildcard {user}

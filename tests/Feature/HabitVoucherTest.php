@@ -154,4 +154,71 @@ class HabitVoucherTest extends TestCase
         $this->assertFalse($voucher->isRedeemed());
         $this->assertNull($voucher->claimed_at);
     }
+
+    public function test_admin_can_cancel_unredeemed_issued_voucher(): void
+    {
+        $admin = User::factory()->create();
+        $admin->assignRole('admin');
+
+        $user = User::factory()->create();
+        $user->assignRole('user');
+
+        $voucher = HabitVoucher::create([
+            'user_id' => $user->id,
+            'voucher_code' => 'SDAM-VCR-202611-CANCEL1',
+            'period' => '2026-11',
+            'title' => 'Voucher Apresiasi Habit November 2026',
+            'reward_title' => 'Reward Apresiasi Habit',
+            'reward_value' => 'Voucher Belanja Koperasi Rp 50.000',
+            'target_percentage' => 80.0,
+            'achieved_percentage' => 85.0,
+            'status' => 'active',
+            'valid_until' => Carbon::today()->addDays(30)->format('Y-m-d'),
+        ]);
+
+        $response = $this->actingAs($admin)->post(route('admin.vouchers.cancel', $voucher->id));
+        $response->assertRedirect();
+        $this->assertDatabaseMissing('habit_vouchers', ['id' => $voucher->id]);
+    }
+
+    public function test_employee_can_revert_rfid_transfer_while_balance_sufficient(): void
+    {
+        $user = User::factory()->create(['coop_balance' => 0]);
+        $user->assignRole('user');
+
+        $voucher = HabitVoucher::create([
+            'user_id' => $user->id,
+            'voucher_code' => 'SDAM-VCR-202611-RFID01',
+            'period' => '2026-11',
+            'title' => 'Voucher Apresiasi Habit November 2026',
+            'reward_title' => 'Reward Apresiasi Habit',
+            'reward_value' => 'Voucher Belanja Koperasi Rp 50.000',
+            'discount_amount' => 50000,
+            'target_percentage' => 80.0,
+            'achieved_percentage' => 90.0,
+            'status' => 'active',
+            'valid_until' => Carbon::today()->addDays(30)->format('Y-m-d'),
+        ]);
+
+        // Transfer ke saldo kartu RFID
+        $this->actingAs($user)->post(route('habit.vouchers.convert-to-rfid', $voucher->id))
+            ->assertRedirect();
+
+        $user->refresh();
+        $voucher->refresh();
+        $this->assertEquals(50000.0, (float) $user->coop_balance);
+        $this->assertTrue($voucher->isRedeemed());
+        $this->assertStringStartsWith('TOPUP-VCR-', (string) $voucher->transaction_code);
+
+        // Batalkan transfer RFID
+        $this->actingAs($user)->post(route('habit.vouchers.revert-rfid', $voucher->id))
+            ->assertRedirect();
+
+        $user->refresh();
+        $voucher->refresh();
+        $this->assertEquals(0.0, (float) $user->coop_balance);
+        $this->assertEquals('active', $voucher->status);
+        $this->assertFalse($voucher->isRedeemed());
+        $this->assertNull($voucher->transaction_code);
+    }
 }

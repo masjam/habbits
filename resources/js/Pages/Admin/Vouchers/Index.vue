@@ -180,6 +180,22 @@ const handleUnredeem = async (voucher) => {
     })
 }
 
+const handleCancelIssued = async (voucher) => {
+    const ok = await confirm({
+        title: 'Batalkan Penerbitan Voucher',
+        message: `Hapus/batalkan voucher ${voucher.code} yang sudah diterbitkan? Voucher tidak akan muncul lagi di akun pegawai.`,
+        confirmText: 'Ya, Batalkan Terbit',
+        type: 'danger',
+    })
+    if (!ok) return
+    isProcessing.value = true
+    router.post(route('admin.vouchers.cancel', voucher.id), {}, {
+        preserveScroll: true,
+        onSuccess: () => { detailItem.value = null },
+        onFinish: () => { isProcessing.value = false },
+    })
+}
+
 const saveSettings = () => {
     isProcessing.value = true
     router.post(route('admin.vouchers.settings'), settingForm.value, {
@@ -530,6 +546,15 @@ const inputClass = 'w-full px-3 py-2 text-xs rounded-xl border border-slate-200 
                         class="px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold cursor-pointer"
                     >
                         Batalkan Penebusan
+                    </button>
+                    <button
+                        v-if="!detailItem.voucher.is_redeemed"
+                        type="button"
+                        :disabled="isProcessing"
+                        @click="handleCancelIssued(detailItem.voucher)"
+                        class="px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold cursor-pointer"
+                    >
+                        Batalkan Terbit
                     </button>
                     <button
                         v-if="!detailItem.voucher.is_redeemed && !detailItem.voucher.is_expired"

@@ -157,6 +157,29 @@ const transferToRfid = async (voucher) => {
     })
 }
 
+const revertFromRfid = async (voucher, closeAfter = false) => {
+    const isConfirmed = await confirm({
+        title: 'Batalkan Transfer ke Saldo RFID?',
+        message: `Saldo Kartu RFID sebesar nilai ${voucher.reward_value} akan ditarik kembali dan voucher ${voucher.voucher_code} akan aktif lagi untuk ditukarkan di Koperasi Sekolah. Lanjutkan?`,
+        confirmText: 'Ya, Batalkan Transfer',
+        cancelText: 'Tutup',
+        type: 'danger',
+    })
+
+    if (!isConfirmed) return
+
+    isTransferring.value = true
+    router.post(route('habit.vouchers.revert-rfid', voucher.id), {}, {
+        preserveScroll: true,
+        onSuccess: () => {
+            if (closeAfter) closeVoucherModal()
+        },
+        onFinish: () => {
+            isTransferring.value = false
+        },
+    })
+}
+
 // Open modal detail voucher
 const openVoucherModal = (voucher) => {
     selectedVoucherForModal.value = voucher
@@ -500,6 +523,17 @@ const formatDate = (dateString) => {
                                 <span>{{ isTransferring ? 'Memproses...' : 'Transfer ke Saldo Kartu RFID Presensi' }}</span>
                             </button>
 
+                            <!-- Tombol Batalkan Transfer ke Saldo Kartu RFID -->
+                            <button
+                                v-else-if="currentVoucher.is_redeemed && currentVoucher.is_rfid_converted && !currentVoucher.is_expired"
+                                type="button"
+                                @click="revertFromRfid(currentVoucher)"
+                                :disabled="isTransferring"
+                                class="w-full py-2 px-3 rounded-xl font-bold text-xs bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                            >
+                                <span>{{ isTransferring ? 'Memproses...' : 'Batalkan Transfer Saldo RFID' }}</span>
+                            </button>
+
                             <!-- Petunjuk Penukaran -->
                             <p class="text-[11px] text-slate-500 dark:text-slate-400">
                                 Tunjukkan kode ini kepada petugas di <strong>Koperasi Sekolah</strong> untuk ditukarkan dengan reward Anda.
@@ -639,8 +673,11 @@ const formatDate = (dateString) => {
                     </div>
 
                     <div class="space-y-3">
-                        <div class="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-center space-y-1">
+                        <div class="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-center space-y-2">
                             <span class="text-[10px] font-bold uppercase text-slate-400">KODE VOUCHER</span>
+                            <div class="flex justify-center">
+                                <Barcode128 :value="selectedVoucherForModal.voucher_code" :height="38" />
+                            </div>
                             <div class="font-mono text-lg font-black text-slate-800 dark:text-slate-100 tracking-wider">
                                 {{ selectedVoucherForModal.voucher_code }}
                             </div>
@@ -686,6 +723,15 @@ const formatDate = (dateString) => {
                     </div>
 
                     <div class="flex items-center justify-end gap-2 pt-2 border-t border-subtle">
+                        <button
+                            v-if="selectedVoucherForModal.is_redeemed && selectedVoucherForModal.is_rfid_converted && !selectedVoucherForModal.is_expired"
+                            type="button"
+                            :disabled="isTransferring"
+                            @click="revertFromRfid(selectedVoucherForModal, true)"
+                            class="px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 text-xs font-bold cursor-pointer"
+                        >
+                            {{ isTransferring ? 'Memproses...' : 'Batalkan Transfer RFID' }}
+                        </button>
                         <button
                             type="button"
                             @click="copyVoucherCode(selectedVoucherForModal.voucher_code)"
