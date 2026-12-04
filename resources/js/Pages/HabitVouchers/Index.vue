@@ -2,10 +2,14 @@
 import { ref, computed } from 'vue'
 import { Head, router, usePage } from '@inertiajs/vue3'
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout.vue'
+import PageContainer from '@/Components/UI/PageContainer.vue'
+import PageHeader from '@/Components/UI/PageHeader.vue'
+import Modal from '@/Components/UI/Modal.vue'
 import Barcode128 from '@/Components/UI/Barcode128.vue'
 import { useConfirm } from '@/Composables/useConfirm'
 import { useToast } from '@/Composables/useToast'
 import { IconVoucher } from '@/Components/Icons'
+import { formatIsoDateId, getVoucherStatusBadge } from '@/utils/formatters'
 
 const props = defineProps({
     selectedPeriod: {
@@ -196,96 +200,118 @@ const printVoucher = () => {
     window.print()
 }
 
-// Formatter tanggal
-const formatDate = (dateString) => {
-    if (!dateString) return '-'
-    const d = new Date(dateString)
-    return d.toLocaleDateString('id-ID', {
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-    })
-}
+// Formatter tanggal ISO (Y-m-d) ke bahasa Indonesia tanpa new Date(...)
+const formatDate = (dateString) => formatIsoDateId(dateString)
+
+const currentVoucherBadge = computed(() =>
+    props.currentVoucher ? getVoucherStatusBadge(props.currentVoucher) : null
+)
 </script>
 
 <template>
     <Head title="Voucher Apresiasi Habit Pegawai" />
 
     <AuthenticatedLayout>
-        <div class="py-6 sm:py-8 space-y-6 max-w-6xl mx-auto px-4 sm:px-6 print:p-0 print:m-0 print:max-w-none">
-            
-            <!-- ── HEADER HALAMAN (Disembunyikan saat print) ─────────────────────── -->
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-theme print:hidden">
-                <div class="flex items-center gap-3">
-                    <div class="w-12 h-12 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center shadow-xs flex-shrink-0">
-                        <IconVoucher class="w-6 h-6" />
+        <PageContainer size="xl" class="print:hidden">
+            <!-- ── HEADER HALAMAN ─────────────────────── -->
+            <PageHeader
+                title="Voucher Apresiasi Habit"
+                subtitle="Penghargaan bagi pegawai yang berhasil mencapai target habit yang ditetapkan oleh sekolah."
+                class="print:hidden"
+            >
+                <template #badge>
+                    <span class="text-xs px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-bold">
+                        Reward Sekolah
+                    </span>
+                </template>
+                <template #actions>
+                    <div class="flex items-center gap-2">
+                        <label for="voucher-period-select" class="text-xs font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">Periode:</label>
+                        <select
+                            id="voucher-period-select"
+                            v-model="selectedMonth"
+                            @change="onPeriodChange"
+                            class="min-h-[44px] sm:min-h-0 text-xs font-bold rounded-xl border border-theme bg-card-subtle px-3 py-2 text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-primary-500 cursor-pointer shadow-2xs"
+                        >
+                            <option v-for="opt in availablePeriods" :key="opt.period" :value="opt.period">
+                                {{ opt.label }}
+                            </option>
+                        </select>
                     </div>
-                    <div>
-                        <h1 class="text-xl sm:text-2xl font-black text-slate-800 dark:text-slate-100 flex items-center gap-2">
-                            <span>Voucher Apresiasi Habit</span>
-                            <span class="text-xs px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-700 font-bold">
-                                Reward Sekolah
+                </template>
+            </PageHeader>
+
+            <!-- ── BARIS ATAS: KARTU ATM RFID & STATUS PENCAPAIAN ─────────────── -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <!-- ── ATM RFID CARD: SALDO BELANJA KOPERASI GURU (8.5 x 5 cm) ───── -->
+            <div class="lg:col-span-4 flex justify-center lg:justify-start">
+                <div class="w-full max-w-[8.5cm] h-[5cm] rounded-2xl bg-slate-200 p-3.5 text-slate-900 shadow-md border border-slate-300 flex flex-col justify-between overflow-hidden">
+                    <!-- Top-Right: Logo Sekolah + Koperasi Rabbani (2 Baris) -->
+                    <div class="flex items-center justify-end gap-2">
+                        <div class="text-right leading-tight">
+                            <span class="block text-[9px] font-bold uppercase tracking-widest text-slate-600">
+                                Koperasi
                             </span>
-                        </h1>
-                        <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-0.5">
-                            Penghargaan bagi pegawai yang berhasil mencapai target habit yang ditetapkan oleh sekolah.
-                        </p>
-                    </div>
-                </div>
-
-                <!-- Pemilih Periode Bulan -->
-                <div class="flex items-center gap-2 self-start sm:self-auto">
-                    <label class="text-xs font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">Periode:</label>
-                    <select
-                        v-model="selectedMonth"
-                        @change="onPeriodChange"
-                        class="text-xs font-bold rounded-xl border border-theme bg-card-subtle px-3 py-2 text-slate-800 dark:text-slate-200 focus:ring-2 focus:ring-primary-500 cursor-pointer shadow-2xs"
-                    >
-                        <option v-for="opt in availablePeriods" :key="opt.period" :value="opt.period">
-                            {{ opt.label }}
-                        </option>
-                    </select>
-                </div>
-            </div>
-
-            <!-- ── ATM RFID CARD: SALDO BELANJA KOPERASI GURU ──────────────── -->
-            <div class="bg-gradient-to-r from-emerald-800 via-teal-800 to-slate-900 rounded-3xl p-5 sm:p-6 text-white shadow-xl relative overflow-hidden print:hidden border border-emerald-500/30">
-                <div class="absolute -right-12 -top-12 w-48 h-48 bg-emerald-400/10 rounded-full blur-2xl pointer-events-none"></div>
-
-                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div class="space-y-1">
-                        <div class="flex items-center gap-2">
-                            <span class="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
-                                Kartu Presensi & Belanja Koperasi SDAM
+                            <span class="block text-[11px] font-extrabold tracking-wide text-amber-700">
+                                Rabbani
                             </span>
                         </div>
-                        <h2 class="text-xs sm:text-sm font-semibold text-emerald-200/90">Saldo Belanja Koperasi (Kartu RFID)</h2>
-                        <div class="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-baseline gap-1">
-                            <span>Rp</span>
-                            <span>{{ (userCoopBalance || 0).toLocaleString('id-ID') }}</span>
+                        <div class="w-7 h-7 rounded-lg bg-white p-1 border border-slate-300 flex items-center justify-center shrink-0">
+                            <img src="/logo.png" alt="Logo Sekolah" class="w-full h-full object-contain" />
                         </div>
                     </div>
 
-                    <div class="sm:text-right space-y-1">
-                        <span class="text-[10px] text-slate-400 uppercase font-bold block">No. Kartu RFID / NIP</span>
-                        <span class="font-mono text-xs font-bold text-emerald-300 px-2.5 py-1 rounded-lg bg-black/30 border border-white/10 inline-block">
-                            {{ userRfidUid || user.nip || 'Belum Terhubung' }}
-                        </span>
-                        <p class="text-[11px] text-emerald-200/70 max-w-xs sm:ml-auto">
-                            Cukup tap kartu presensi Anda di kasir Koperasi Sekolah untuk belanja menggunakan saldo ini.
-                        </p>
+                    <!-- Middle: Chip EMV di Kiri (posisi kartu ATM) + Saldo & Barcode RFID -->
+                    <div class="flex items-center justify-between gap-2">
+                        <div class="space-y-1.5 min-w-0">
+                            <div class="flex items-center gap-1.5">
+                                <!-- EMV Chip Gold -->
+                                <div class="w-8 h-5 rounded-sm bg-amber-300 border border-amber-500/60 shadow-inner relative overflow-hidden shrink-0" aria-hidden="true">
+                                    <div class="absolute inset-x-0 top-1/2 h-px bg-amber-700/35"></div>
+                                    <div class="absolute inset-y-0 left-1/3 w-px bg-amber-700/35"></div>
+                                    <div class="absolute inset-y-0 right-1/3 w-px bg-amber-700/35"></div>
+                                </div>
+                                <svg class="w-3.5 h-3.5 text-slate-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 15.75a5.25 5.25 0 010-7.5m3 10.5a9.75 9.75 0 010-13.5m3 16.5a14.25 14.25 0 010-19.5" />
+                                </svg>
+                            </div>
+                            <div>
+                                <p class="text-[9px] font-semibold uppercase tracking-wider text-slate-600">Saldo Kartu RFID</p>
+                                <div class="text-lg font-black tracking-tight tabular-nums text-slate-900 leading-tight">
+                                    Rp {{ (userCoopBalance || 0).toLocaleString('id-ID') }}
+                                </div>
+                            </div>
+                        </div>
+
+                        <div v-if="userRfidUid || user.nip" class="bg-white px-1.5 py-1 rounded-md border border-slate-300 shrink-0 self-end">
+                            <Barcode128 :value="String(userRfidUid || user.nip)" :height="20" />
+                        </div>
+                    </div>
+
+                    <!-- Bottom: Pemegang Kartu & No. RFID / NIP -->
+                    <div class="flex items-end justify-between gap-2 pt-1.5 border-t border-slate-300">
+                        <div class="min-w-0">
+                            <span class="text-[8px] uppercase tracking-wider text-slate-500 block">Pemegang Kartu</span>
+                            <span class="text-[11px] font-bold text-slate-900 truncate block">{{ user.name }}</span>
+                        </div>
+                        <div class="text-right shrink-0">
+                            <span class="text-[8px] uppercase tracking-wider text-slate-500 block">No. RFID / NIP</span>
+                            <span class="font-mono text-[10px] font-bold tracking-wider text-slate-800">
+                                {{ userRfidUid || user.nip || 'Belum Terhubung' }}
+                            </span>
+                        </div>
                     </div>
                 </div>
             </div>
 
             <!-- ── CARD 1: STATUS PENCAPAIAN TARGET BULAN TERPILIH ──────────────── -->
-            <div class="bg-sidebar rounded-3xl border border-theme shadow-xs p-5 sm:p-6 space-y-5 print:hidden">
+            <div class="lg:col-span-8 bg-sidebar rounded-2xl border border-theme shadow-xs p-5 sm:p-6 flex flex-col justify-between gap-5">
                 <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div>
                         <span class="text-[11px] font-black uppercase tracking-wider text-primary-600 dark:text-primary-400">
                             Pencapaian Bulan {{ periodName }}
                         </span>
-                        <h2 class="text-lg font-bold text-slate-800 dark:text-slate-100 mt-0.5 flex items-center gap-2">
+                        <h2 class="text-lg font-bold text-slate-800 dark:text-slate-100 mt-0.5 flex flex-wrap items-center gap-2">
                             <span>Status Target Sekolah:</span>
                             <span
                                 :class="[
@@ -295,8 +321,13 @@ const formatDate = (dateString) => {
                                         : 'bg-amber-100 text-amber-800 border border-amber-300 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-800'
                                 ]"
                             >
-                                <span v-if="isTargetReached">🎉 Target Tercapai</span>
-                                <span v-else>⏳ Belum Mencapai Target</span>
+                                <svg v-if="isTargetReached" class="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                </svg>
+                                <svg v-else class="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                </svg>
+                                <span>{{ isTargetReached ? 'Target Tercapai' : 'Belum Mencapai Target' }}</span>
                             </span>
                         </h2>
                     </div>
@@ -347,11 +378,15 @@ const formatDate = (dateString) => {
 
                     <div class="flex items-center justify-between text-[11px] pt-1">
                         <p v-if="isTargetReached" class="text-emerald-700 dark:text-emerald-400 font-bold flex items-center gap-1.5">
-                            <span>✨</span>
+                            <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904L9 18.75l-.813-2.846a4.5 4.5 0 00-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 003.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 003.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 00-3.09 3.09z" />
+                            </svg>
                             <span>Alhamdulillah! Anda berhak mendapatkan voucher penghargaan target habit untuk periode ini.</span>
                         </p>
                         <p v-else class="text-amber-700 dark:text-amber-400 font-medium flex items-center gap-1.5">
-                            <span>💪</span>
+                            <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                            </svg>
                             <span>Kurang <strong>{{ pointsNeeded }} poin</strong> ({{ percentageNeeded }}%) lagi untuk membuka Voucher Habit periode ini.</span>
                         </p>
 
@@ -361,20 +396,23 @@ const formatDate = (dateString) => {
                     </div>
                 </div>
             </div>
+            </div>
 
+            <!-- ── 3 KOLOM: VOUCHER PERIODE INI, RIWAYAT, & KETENTUAN ───────────── -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-5 items-start">
             <!-- ── CARD 2: VOUCHER PENGHARGAAN (TAMPILAN TIKET PREMIUM) ─────────── -->
-            <div v-if="currentVoucher" class="space-y-3 print:hidden">
+            <div v-if="currentVoucher" class="space-y-3">
                 <div class="flex items-center justify-between">
                     <h3 class="text-xs font-black uppercase tracking-wider text-slate-400">
                         Voucher Anda untuk Periode Ini:
                     </h3>
-                    <div class="flex items-center gap-2 print:hidden">
+                    <div class="flex items-center gap-2">
                         <button
                             type="button"
                             @click="printVoucher"
-                            class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-card-subtle hover:bg-slate-200 dark:hover:bg-slate-800 border border-theme text-xs font-bold text-slate-700 dark:text-slate-200 transition-all cursor-pointer shadow-2xs"
+                            class="inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[44px] sm:min-h-0 rounded-xl bg-card-subtle hover:bg-slate-200 dark:hover:bg-slate-800 border border-theme text-xs font-bold text-slate-700 dark:text-slate-200 transition-all cursor-pointer shadow-2xs"
                         >
-                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
                             </svg>
                             <span>Cetak Voucher</span>
@@ -383,14 +421,14 @@ const formatDate = (dateString) => {
                 </div>
 
                 <!-- TIKET VOUCHER UTAMA -->
-                <div class="relative bg-gradient-to-br from-amber-500/10 via-amber-400/5 to-emerald-500/10 dark:from-amber-950/40 dark:via-slate-900 dark:to-emerald-950/30 rounded-3xl border-2 border-amber-400/60 dark:border-amber-600/50 p-6 sm:p-8 shadow-xl overflow-hidden backdrop-blur-md">
+                <div class="relative bg-gradient-to-br from-amber-500/10 via-amber-400/5 to-emerald-500/10 dark:from-amber-950/40 dark:via-slate-900 dark:to-emerald-950/30 rounded-2xl border-2 border-amber-400/60 dark:border-amber-600/50 p-6 sm:p-8 shadow-xl overflow-hidden backdrop-blur-md">
                     
                     <!-- Ornamen Background Watermark -->
                     <div class="absolute -right-8 -bottom-8 w-64 h-64 text-amber-500/5 pointer-events-none select-none">
                         <IconVoucher class="w-full h-full" />
                     </div>
 
-                    <div class="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+                    <div class="relative z-10 flex flex-col justify-between gap-5">
                         
                         <!-- Sisi Kiri: Detail Penghargaan & Sekolah -->
                         <div class="space-y-4 flex-1">
@@ -414,13 +452,15 @@ const formatDate = (dateString) => {
                                 <div>
                                     <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Bentuk Reward Apresiasi:</span>
                                     <div class="text-base sm:text-lg font-black text-amber-600 dark:text-amber-400 flex items-center gap-2">
-                                        <span>🎁</span>
+                                        <IconVoucher class="w-5 h-5 shrink-0" aria-hidden="true" />
                                         <span>{{ currentVoucher.reward_value }}</span>
                                     </div>
                                 </div>
                                 <div class="flex items-center gap-2 pt-1 border-t border-amber-200/50 dark:border-amber-800/40 text-xs text-slate-700 dark:text-slate-300">
-                                    <span class="font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1">
-                                        <span>🏪</span>
+                                    <span class="font-bold text-emerald-700 dark:text-emerald-400 flex items-center gap-1.5">
+                                        <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                            <path stroke-linecap="round" stroke-linejoin="round" d="M13.5 21v-7.5a.75.75 0 01.75-.75h3a.75.75 0 01.75.75V21m-4.5 0H2.36m11.14 0H18m0 0h3.64m-1.39 0V9.349m-16.5 11.65V9.35m0 0a3.001 3.001 0 003.75-.615A2.993 2.993 0 009.75 9.75c.896 0 1.7-.393 2.25-1.016a2.993 2.993 0 002.25 1.016c.896 0 1.7-.393 2.25-1.016a3.001 3.001 0 003.75.614m-16.5 0a3.004 3.004 0 01-.621-4.72L4.318 3.44A1.5 1.5 0 015.378 3h13.243a1.5 1.5 0 011.06.44l1.19 1.189a3 3 0 01-.621 4.72m-13.5 8.65h3.75a.75.75 0 00.75-.75V13.5a.75.75 0 00-.75-.75H6.75a.75.75 0 00-.75.75v3.75c0 .415.336.75.75.75z" />
+                                        </svg>
                                         <span>Tempat Penukaran:</span>
                                     </span>
                                     <span class="font-black text-slate-800 dark:text-slate-100">{{ schoolSettings.redeem_location || 'Koperasi Sekolah' }}</span>
@@ -451,39 +491,35 @@ const formatDate = (dateString) => {
                             </div>
                         </div>
 
-                        <!-- Garis Pembatas Tiket Perforasi (Hanya di layar besar) -->
-                        <div class="hidden lg:flex flex-col items-center justify-between self-stretch px-2 py-1">
-                            <div class="w-3 h-3 rounded-full bg-slate-200 dark:bg-slate-800 -mt-8" />
-                            <div class="w-0.5 h-full border-r-2 border-dashed border-amber-400/50 my-1" />
-                            <div class="w-3 h-3 rounded-full bg-slate-200 dark:bg-slate-800 -mb-8" />
-                        </div>
-
                         <!-- Sisi Kanan: Kode Voucher, Status, & Aksi Klaim -->
-                        <div class="flex flex-col items-center justify-center p-5 rounded-2xl bg-white/80 dark:bg-slate-900/80 border border-theme shadow-xs space-y-4 min-w-[240px] text-center">
+                        <div class="flex flex-col items-center justify-center p-4 rounded-2xl bg-white/80 dark:bg-slate-900/80 border border-theme shadow-xs space-y-4 w-full text-center">
                             
                             <!-- Status Penukaran Koperasi -->
-                            <div>
+                            <div v-if="currentVoucherBadge">
                                 <span
-                                    v-if="currentVoucher.is_redeemed"
-                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black bg-blue-100 text-blue-800 dark:bg-blue-950/70 dark:text-blue-300 border border-blue-300 dark:border-blue-800"
+                                    :class="[
+                                        'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black border',
+                                        currentVoucherBadge.cls,
+                                        currentVoucherBadge.key === 'available' ? 'animate-pulse' : '',
+                                    ]"
                                 >
-                                    <span>🔵</span> Sudah Ditukarkan di Koperasi
-                                </span>
-                                <span
-                                    v-else-if="currentVoucher.is_expired"
-                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                                >
-                                    Kadaluarsa
-                                </span>
-                                <span
-                                    v-else
-                                    class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-black bg-emerald-100 text-emerald-800 dark:bg-emerald-950/70 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 animate-pulse"
-                                >
-                                    <span>🟢</span> Belum Ditukarkan (Bawa ke Koperasi)
+                                    <svg v-if="currentVoucherBadge.key === 'rfid'" class="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 8.25h19.5M2.25 9h19.5m-16.5 5.25h6m-6 2.25h3m-3.75 3h15a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25v10.5A2.25 2.25 0 004.5 19.5z" />
+                                    </svg>
+                                    <svg v-else-if="currentVoucherBadge.key === 'koperasi'" class="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                    </svg>
+                                    <svg v-else-if="currentVoucherBadge.key === 'expired'" class="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                    </svg>
+                                    <svg v-else class="w-3.5 h-3.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2" aria-hidden="true">
+                                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                                    </svg>
+                                    <span>{{ currentVoucherBadge.label }}</span>
                                 </span>
 
-                                <span v-if="currentVoucher.is_redeemed" class="block text-[10px] text-slate-400 mt-1">
-                                    Ditukarkan pada {{ currentVoucher.claimed_at }}
+                                <span v-if="currentVoucher.is_redeemed" class="block text-[10px] text-slate-500 dark:text-slate-400 mt-1.5">
+                                    Ditukarkan pada {{ currentVoucher.claimed_at || '-' }}
                                     <span v-if="currentVoucher.redeemed_by_name">oleh {{ currentVoucher.redeemed_by_name }}</span>
                                 </span>
                             </div>
@@ -503,9 +539,9 @@ const formatDate = (dateString) => {
                             <button
                                 type="button"
                                 @click="copyVoucherCode(currentVoucher.voucher_code)"
-                                class="inline-flex items-center gap-1.5 text-xs font-bold text-primary-600 dark:text-primary-400 hover:underline cursor-pointer"
+                                class="inline-flex items-center justify-center gap-1.5 px-3 min-h-[44px] sm:min-h-0 text-xs font-bold text-primary-600 dark:text-primary-400 hover:underline cursor-pointer rounded-xl"
                             >
-                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
                                     <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" />
                                 </svg>
                                 <span>{{ copiedCode ? 'Tersalin!' : 'Salin Kode' }}</span>
@@ -517,9 +553,11 @@ const formatDate = (dateString) => {
                                 type="button"
                                 @click="transferToRfid(currentVoucher)"
                                 :disabled="isTransferring"
-                                class="w-full py-2.5 px-3 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white transition-all shadow-md shadow-emerald-600/20 flex items-center justify-center gap-1.5"
+                                class="w-full py-2.5 px-3 min-h-[44px] sm:min-h-0 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-700 text-white transition-all shadow-md shadow-emerald-600/20 flex items-center justify-center gap-1.5 cursor-pointer"
                             >
-                                <span>💳</span>
+                                <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" d="M2.25 8.25h19.5M2.25 9h19.5m-16.5 5.25h6m-6 2.25h3m-3.75 3h15a2.25 2.25 0 002.25-2.25V6.75A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25v10.5A2.25 2.25 0 004.5 19.5z" />
+                                </svg>
                                 <span>{{ isTransferring ? 'Memproses...' : 'Transfer ke Saldo Kartu RFID Presensi' }}</span>
                             </button>
 
@@ -529,7 +567,7 @@ const formatDate = (dateString) => {
                                 type="button"
                                 @click="revertFromRfid(currentVoucher)"
                                 :disabled="isTransferring"
-                                class="w-full py-2 px-3 rounded-xl font-bold text-xs bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                                class="w-full py-2 px-3 min-h-[44px] sm:min-h-0 rounded-xl font-bold text-xs bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
                             >
                                 <span>{{ isTransferring ? 'Memproses...' : 'Batalkan Transfer Saldo RFID' }}</span>
                             </button>
@@ -544,9 +582,12 @@ const formatDate = (dateString) => {
             </div>
 
             <!-- Pesan jika target tercapai tapi belum diterbitkan oleh Admin, ATAU belum tercapai -->
-            <div v-else class="bg-card-subtle rounded-3xl border border-dashed border-theme p-8 text-center space-y-3">
-                <div class="w-16 h-16 rounded-3xl flex items-center justify-center mx-auto text-2xl shadow-xs" :class="isTargetReached ? 'bg-emerald-100 dark:bg-emerald-950/40 text-emerald-600' : 'bg-amber-100 dark:bg-amber-950/40 text-amber-600'">
-                    {{ isTargetReached ? '🎉' : '🎁' }}
+            <div v-else class="bg-card-subtle rounded-2xl border border-dashed border-theme p-8 text-center space-y-3">
+                <div class="w-16 h-16 rounded-2xl flex items-center justify-center mx-auto shadow-xs" :class="isTargetReached ? 'bg-emerald-100 dark:bg-emerald-950/40 text-emerald-600 dark:text-emerald-400' : 'bg-amber-100 dark:bg-amber-950/40 text-amber-600 dark:text-amber-400'">
+                    <svg v-if="isTargetReached" class="w-8 h-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                    </svg>
+                    <IconVoucher v-else class="w-8 h-8" aria-hidden="true" />
                 </div>
                 
                 <template v-if="isTargetReached">
@@ -568,16 +609,19 @@ const formatDate = (dateString) => {
                     <div class="pt-2">
                         <a
                             :href="route('habit.form')"
-                            class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold text-xs shadow-xs transition-all cursor-pointer"
+                            class="inline-flex items-center justify-center gap-2 px-4 py-2 min-h-[44px] sm:min-h-0 rounded-xl bg-primary-600 hover:bg-primary-700 text-white font-bold text-xs shadow-xs transition-all cursor-pointer"
                         >
-                            <span>✍️ Isi Habit Sekarang</span>
+                            <svg class="w-4 h-4 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10" />
+                            </svg>
+                            <span>Isi Habit Sekarang</span>
                         </a>
                     </div>
                 </template>
             </div>
 
             <!-- ── SECTION 3: RIWAYAT VOUCHER TERDAHULU ──────────────────────────── -->
-            <div class="bg-sidebar rounded-3xl border border-theme shadow-xs p-5 sm:p-6 space-y-4 print:hidden">
+            <div class="bg-sidebar rounded-2xl border border-theme shadow-xs p-5 sm:p-6 space-y-4">
                 <div class="flex items-center justify-between pb-3 border-b border-subtle">
                     <div>
                         <h3 class="text-sm font-bold text-slate-800 dark:text-slate-100">
@@ -592,26 +636,24 @@ const formatDate = (dateString) => {
                     </span>
                 </div>
 
-                <div v-if="voucherHistory.length > 0" class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div v-if="voucherHistory.length > 0" class="grid grid-cols-1 gap-3">
                     <div
                         v-for="v in voucherHistory"
                         :key="v.id"
                         class="p-4 rounded-2xl bg-card-subtle/80 hover:bg-card-subtle border border-theme transition-all space-y-2.5 shadow-2xs cursor-pointer group"
                         @click="openVoucherModal(v)"
                     >
-                        <div class="flex items-center justify-between">
+                        <div class="flex items-center justify-between gap-2">
                             <span class="text-xs font-black text-primary-600 dark:text-primary-400">
                                 Periode {{ v.period }}
                             </span>
                             <span
                                 :class="[
-                                    'text-[10px] font-bold px-2 py-0.5 rounded-full',
-                                    v.is_redeemed
-                                        ? 'bg-blue-100 text-blue-700 dark:bg-blue-950 dark:text-blue-300'
-                                        : 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300'
+                                    'inline-flex items-center text-[10px] font-bold px-2.5 py-0.5 rounded-full border',
+                                    getVoucherStatusBadge(v).cls,
                                 ]"
                             >
-                                {{ v.is_redeemed ? '🔵 Sudah Ditukarkan' : '🟢 Belum Ditukarkan' }}
+                                {{ getVoucherStatusBadge(v).label }}
                             </span>
                         </div>
 
@@ -637,36 +679,37 @@ const formatDate = (dateString) => {
             </div>
 
             <!-- ── SECTION 4: SYARAT & KETENTUAN PENUKARAN ───────────────────────── -->
-            <div class="bg-card-subtle rounded-2xl border border-theme p-4 sm:p-5 space-y-2 text-xs text-slate-600 dark:text-slate-400 print:hidden">
+            <div class="bg-card-subtle rounded-2xl border border-theme p-4 sm:p-5 space-y-2 text-xs text-slate-600 dark:text-slate-400">
                 <h4 class="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                    <span>ℹ️</span>
+                    <svg class="w-4 h-4 shrink-0 text-primary-600 dark:text-primary-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M11.25 11.25l.041-.02a.75.75 0 011.063.852l-.708 2.836a.75.75 0 001.063.853l.041-.021M21 12a9 9 0 11-18 0 9 9 0 0118 0zm-9-3.75h.008v.008H12V8.25z" />
+                    </svg>
                     <span>Informasi &amp; Ketentuan Penukaran Voucher:</span>
                 </h4>
                 <div class="whitespace-pre-line leading-relaxed text-[11px]">
                     {{ schoolSettings.terms }}
                 </div>
             </div>
+            </div>
 
             <!-- ── MODAL RINCIAN VOUCHER (JIKA DIKLIK DARI RIWAYAT) ──────────────── -->
-            <div
-                v-if="isModalOpen && selectedVoucherForModal"
-                class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-xs print:hidden"
-                @click.self="closeVoucherModal"
-            >
-                <div class="w-full max-w-lg bg-sidebar rounded-3xl border border-theme shadow-2xl p-6 space-y-4">
+            <Modal :show="isModalOpen && !!selectedVoucherForModal" max-width="lg" @close="closeVoucherModal">
+                <div v-if="selectedVoucherForModal" class="p-5 sm:p-6 space-y-4">
                     <div class="flex items-center justify-between pb-3 border-b border-subtle">
                         <h4 class="text-sm font-bold text-slate-800 dark:text-slate-100 flex items-center gap-2">
-                            <span>🎁 Rincian Voucher</span>
-                            <span class="text-xs px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 font-bold">
+                            <IconVoucher class="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true" />
+                            <span>Rincian Voucher</span>
+                            <span class="text-xs px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800/60 font-bold">
                                 {{ selectedVoucherForModal.period }}
                             </span>
                         </h4>
                         <button
                             type="button"
                             @click="closeVoucherModal"
-                            class="p-1 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                            aria-label="Tutup modal"
+                            class="min-h-[44px] min-w-[44px] sm:min-h-0 sm:min-w-0 p-1.5 rounded-xl text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center justify-center cursor-pointer transition-colors"
                         >
-                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
                             </svg>
                         </button>
@@ -687,68 +730,76 @@ const formatDate = (dateString) => {
                         </div>
 
                         <div class="space-y-2 text-xs">
-                            <div class="flex justify-between py-1 border-b border-subtle">
-                                <span class="text-slate-400">Judul Penghargaan:</span>
-                                <span class="font-bold text-slate-800 dark:text-slate-200">{{ selectedVoucherForModal.title }}</span>
+                            <div class="flex justify-between gap-2 py-1 border-b border-subtle">
+                                <span class="text-slate-500 dark:text-slate-400">Judul Penghargaan:</span>
+                                <span class="font-bold text-slate-800 dark:text-slate-200 text-right">{{ selectedVoucherForModal.title }}</span>
                             </div>
-                            <div class="flex justify-between py-1 border-b border-subtle">
-                                <span class="text-slate-400">Status Penukaran:</span>
-                                <span class="font-bold" :class="selectedVoucherForModal.is_redeemed ? 'text-blue-600 dark:text-blue-400' : 'text-emerald-600 dark:text-emerald-400'">
-                                    {{ selectedVoucherForModal.is_redeemed ? '🔵 Sudah Ditukarkan di Koperasi' : '🟢 Belum Ditukarkan' }}
+                            <div class="flex items-center justify-between gap-2 py-1 border-b border-subtle">
+                                <span class="text-slate-500 dark:text-slate-400">Status Penukaran:</span>
+                                <span
+                                    :class="[
+                                        'inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border',
+                                        getVoucherStatusBadge(selectedVoucherForModal).cls,
+                                    ]"
+                                >
+                                    {{ getVoucherStatusBadge(selectedVoucherForModal).label }}
                                 </span>
                             </div>
-                            <div class="flex justify-between py-1 border-b border-subtle">
-                                <span class="text-slate-400">Tempat Penukaran:</span>
+                            <div class="flex justify-between gap-2 py-1 border-b border-subtle">
+                                <span class="text-slate-500 dark:text-slate-400">Tempat Penukaran:</span>
                                 <span class="font-bold text-slate-800 dark:text-slate-200">Koperasi Sekolah</span>
                             </div>
-                            <div class="flex justify-between py-1 border-b border-subtle">
-                                <span class="text-slate-400">Pencapaian Habit:</span>
+                            <div class="flex justify-between gap-2 py-1 border-b border-subtle">
+                                <span class="text-slate-500 dark:text-slate-400">Pencapaian Habit:</span>
                                 <span class="font-bold text-slate-800 dark:text-slate-200">
                                     {{ selectedVoucherForModal.achieved_percentage }}% (Target: {{ selectedVoucherForModal.target_percentage }}%)
                                 </span>
                             </div>
-                            <div class="flex justify-between py-1 border-b border-subtle">
-                                <span class="text-slate-400">Masa Berlaku:</span>
+                            <div class="flex justify-between gap-2 py-1 border-b border-subtle">
+                                <span class="text-slate-500 dark:text-slate-400">Masa Berlaku:</span>
                                 <span class="font-bold text-slate-800 dark:text-slate-200">
                                     s/d {{ formatDate(selectedVoucherForModal.valid_until) }}
                                 </span>
                             </div>
-                            <div v-if="selectedVoucherForModal.claimed_at" class="flex justify-between py-1 border-b border-subtle">
-                                <span class="text-slate-400">Waktu Ditukarkan:</span>
-                                <span class="font-bold text-slate-800 dark:text-slate-200">
-                                    {{ selectedVoucherForModal.claimed_at }}
+                            <div v-if="selectedVoucherForModal.is_redeemed && (selectedVoucherForModal.claimed_at || selectedVoucherForModal.redeemed_by_name)" class="flex justify-between gap-2 py-1 border-b border-subtle">
+                                <span class="text-slate-500 dark:text-slate-400">Waktu Ditukarkan:</span>
+                                <span class="font-bold text-slate-800 dark:text-slate-200 text-right">
+                                    {{ selectedVoucherForModal.claimed_at || '-' }}
+                                    <span v-if="selectedVoucherForModal.redeemed_by_name" class="font-normal text-slate-500 dark:text-slate-400">
+                                        ({{ selectedVoucherForModal.redeemed_by_name }})
+                                    </span>
                                 </span>
                             </div>
                         </div>
                     </div>
 
-                    <div class="flex items-center justify-end gap-2 pt-2 border-t border-subtle">
+                    <div class="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-subtle">
                         <button
                             v-if="selectedVoucherForModal.is_redeemed && selectedVoucherForModal.is_rfid_converted && !selectedVoucherForModal.is_expired"
                             type="button"
                             :disabled="isTransferring"
                             @click="revertFromRfid(selectedVoucherForModal, true)"
-                            class="px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 text-xs font-bold cursor-pointer"
+                            class="px-4 py-2 min-h-[44px] sm:min-h-0 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:hover:bg-rose-900/50 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 text-xs font-bold cursor-pointer"
                         >
                             {{ isTransferring ? 'Memproses...' : 'Batalkan Transfer RFID' }}
                         </button>
                         <button
                             type="button"
                             @click="copyVoucherCode(selectedVoucherForModal.voucher_code)"
-                            class="px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold cursor-pointer"
+                            class="px-4 py-2 min-h-[44px] sm:min-h-0 rounded-xl bg-primary-600 hover:bg-primary-700 text-white text-xs font-bold cursor-pointer"
                         >
                             Salin Kode Voucher
                         </button>
                     </div>
                 </div>
-            </div>
+            </Modal>
 
-        </div>
+        </PageContainer>
 
         <!-- ── VERSI CETAK RINGKAS 3 x 10 CM (Hanya tampil saat print) ──────── -->
         <div
             v-if="currentVoucher"
-            class="print-voucher-ticket hidden print:flex items-stretch justify-between border border-slate-900 rounded-md bg-white text-black overflow-hidden"
+            class="print-voucher-ticket hidden print:flex items-stretch justify-between border border-slate-900 rounded-xl bg-white text-black overflow-hidden"
         >
             <div class="flex-1 flex flex-col justify-between p-2 pr-2.5 min-w-0">
                 <div>
@@ -803,8 +854,8 @@ const formatDate = (dateString) => {
         width: 10cm !important;
         height: 3cm !important;
         box-sizing: border-box !important;
-        background: #ffffff !important;
-        color: #000000 !important;
+        background: white !important;
+        color: black !important;
         -webkit-print-color-adjust: exact !important;
         print-color-adjust: exact !important;
     }

@@ -100,6 +100,7 @@ class PosController extends Controller
                 'nominal'          => $v->getRewardNumericValue(),
                 'status'           => $v->isRedeemed() ? 'claimed' : ($v->isExpired() ? 'expired' : 'active'),
                 'is_redeemed'      => $v->isRedeemed(),
+                'is_rfid_converted' => str_starts_with((string) $v->transaction_code, 'TOPUP-VCR-'),
                 'is_expired'       => $v->isExpired(),
                 'valid_until'      => $v->valid_until?->format('d M Y'),
                 'claimed_at'       => $v->claimed_at?->timezone('Asia/Jakarta')->format('d M Y, H:i'),

@@ -2,9 +2,11 @@
 import { ref, watch } from 'vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import PosLayout from '@/Layouts/PosLayout.vue';
+import PageContainer from '@/Components/UI/PageContainer.vue';
+import PageHeader from '@/Components/UI/PageHeader.vue';
 import StatCard from '@/Components/Dashboard/StatCard.vue';
 import Pagination from '@/Components/UI/Pagination.vue';
-import { formatNumber, formatRupiah } from '@/utils/formatters';
+import { formatNumber, formatRupiah, getVoucherStatusBadge } from '@/utils/formatters';
 import { useToast } from '@/Composables/useToast';
 
 const props = defineProps({
@@ -51,34 +53,27 @@ const copyCode = async (code) => {
         setTimeout(() => { copiedCode.value = null; }, 2000);
     } catch {}
 };
-
-const statusBadge = (v) => {
-    if (v.is_redeemed) return { label: 'Sudah Ditebus', cls: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300' };
-    if (v.is_expired) return { label: 'Kedaluwarsa', cls: 'bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300' };
-    return { label: 'Siap Ditukar', cls: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300' };
-};
 </script>
 
 <template>
     <Head title="Voucher Habit Pegawai — Koperasi" />
 
     <PosLayout title="Voucher Habit Pegawai">
-        <div class="flex-1 w-full overflow-y-auto bg-slate-50 dark:bg-slate-950">
-            <div class="w-full py-5 px-4 sm:px-6 space-y-5">
-                <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                    <div>
-                        <h1 class="text-xl font-bold text-slate-900 dark:text-slate-100">Voucher Habit Pegawai</h1>
-                        <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                            Pantau voucher reward habit yang terbit, siap ditukarkan di kasir POS, atau dikonversi ke saldo RFID.
-                        </p>
-                    </div>
-                    <Link
-                        :href="route('koperasi.pos')"
-                        class="inline-flex items-center justify-center px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition-colors"
-                    >
-                        Buka Mesin Kasir POS
-                    </Link>
-                </div>
+        <div class="flex-1 w-full overflow-y-auto bg-slate-50 dark:bg-slate-950 px-4 sm:px-6 pt-5">
+            <PageContainer size="xl">
+                <PageHeader
+                    title="Voucher Habit Pegawai"
+                    subtitle="Pantau voucher reward habit yang terbit, siap ditukarkan di kasir POS, atau dikonversi ke saldo RFID."
+                >
+                    <template #actions>
+                        <Link
+                            :href="route('koperasi.pos')"
+                            class="inline-flex items-center justify-center px-4 py-2 min-h-[44px] sm:min-h-0 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-bold transition-colors"
+                        >
+                            Buka Mesin Kasir POS
+                        </Link>
+                    </template>
+                </PageHeader>
 
                 <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
                     <StatCard label="Total Voucher" :value="formatNumber(stats.total)" subtext="Sesuai filter aktif" tone="primary" />
@@ -94,13 +89,13 @@ const statusBadge = (v) => {
                                 v-model="searchQuery"
                                 type="text"
                                 placeholder="Cari nama pegawai, NIP, atau kode voucher..."
-                                class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                                class="w-full px-3 py-2 min-h-[44px] sm:min-h-0 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
                             />
                         </div>
                         <div class="sm:col-span-3">
                             <select
                                 v-model="selectedPeriod"
-                                class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                                class="w-full px-3 py-2 min-h-[44px] sm:min-h-0 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
                             >
                                 <option value="all">Semua Periode</option>
                                 <option v-for="p in availablePeriods" :key="p.period" :value="p.period">{{ p.label }}</option>
@@ -109,7 +104,7 @@ const statusBadge = (v) => {
                         <div class="sm:col-span-3">
                             <select
                                 v-model="selectedStatus"
-                                class="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
+                                class="w-full px-3 py-2 min-h-[44px] sm:min-h-0 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100"
                             >
                                 <option value="all">Semua Status</option>
                                 <option value="active">Siap Ditukar</option>
@@ -121,7 +116,7 @@ const statusBadge = (v) => {
                 </div>
 
                 <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden">
-                    <div class="overflow-x-auto">
+                    <div class="hidden md:block overflow-x-auto">
                         <table class="w-full text-left border-collapse">
                             <thead>
                                 <tr class="border-b border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40 text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
@@ -153,18 +148,18 @@ const statusBadge = (v) => {
                                         <button
                                             type="button"
                                             @click="copyCode(v.voucher_code)"
-                                            class="px-2.5 py-1 rounded-lg font-mono font-bold bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950/40 text-slate-800 dark:text-slate-200 cursor-pointer"
+                                            class="px-2.5 py-1 min-h-[44px] sm:min-h-0 rounded-xl font-mono font-bold bg-slate-100 dark:bg-slate-800 hover:bg-teal-50 dark:hover:bg-teal-950/40 text-slate-800 dark:text-slate-200 cursor-pointer"
                                             title="Klik untuk menyalin kode"
                                         >
-                                            {{ copiedCode === v.voucher_code ? 'Tersalin ✓' : v.voucher_code }}
+                                            {{ copiedCode === v.voucher_code ? 'Disalin' : v.voucher_code }}
                                         </button>
                                     </td>
                                     <td class="px-5 py-3 font-medium text-slate-600 dark:text-slate-300">{{ v.period }}</td>
                                     <td class="px-5 py-3 font-bold text-slate-800 dark:text-slate-100 tabular-nums">{{ formatRupiah(v.nominal) }}</td>
                                     <td class="px-5 py-3 text-slate-600 dark:text-slate-300">{{ v.valid_until || '-' }}</td>
                                     <td class="px-5 py-3 text-center">
-                                        <span class="px-2.5 py-1 rounded-full text-[11px] font-bold" :class="statusBadge(v).cls">
-                                            {{ statusBadge(v).label }}
+                                        <span class="inline-flex items-center px-2.5 py-1 rounded-full text-[11px] font-bold border" :class="getVoucherStatusBadge(v).cls">
+                                            {{ getVoucherStatusBadge(v).label }}
                                         </span>
                                     </td>
                                     <td class="px-5 py-3 text-right text-[11px] text-slate-500 dark:text-slate-400">
@@ -178,11 +173,49 @@ const statusBadge = (v) => {
                             </tbody>
                         </table>
                     </div>
+
+                    <!-- Mobile Cards -->
+                    <div class="md:hidden divide-y divide-slate-100 dark:divide-slate-800">
+                        <div v-if="!vouchers.data?.length" class="p-6 text-center text-xs text-slate-500 dark:text-slate-400">
+                            Belum ada data voucher yang sesuai filter.
+                        </div>
+                        <div v-for="v in vouchers.data" :key="`mv-${v.id}`" class="p-4 space-y-2.5">
+                            <div class="flex items-start justify-between gap-2">
+                                <div class="min-w-0">
+                                    <div class="font-bold text-sm text-slate-900 dark:text-slate-100 truncate">{{ v.user_name }}</div>
+                                    <div class="text-xs text-slate-500 dark:text-slate-400">{{ v.user_divisi }} · {{ v.user_nip }}</div>
+                                </div>
+                                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border shrink-0" :class="getVoucherStatusBadge(v).cls">
+                                    {{ getVoucherStatusBadge(v).label }}
+                                </span>
+                            </div>
+                            <div class="flex items-center justify-between gap-2 text-xs bg-slate-50 dark:bg-slate-800/60 p-2.5 rounded-xl">
+                                <button
+                                    type="button"
+                                    @click="copyCode(v.voucher_code)"
+                                    class="px-2.5 py-1 min-h-[44px] sm:min-h-0 rounded-xl font-mono font-bold bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-200 truncate cursor-pointer"
+                                    title="Klik untuk menyalin kode"
+                                >
+                                    {{ copiedCode === v.voucher_code ? 'Disalin' : v.voucher_code }}
+                                </button>
+                                <span class="font-bold text-emerald-700 dark:text-emerald-400 tabular-nums shrink-0">{{ formatRupiah(v.nominal) }}</span>
+                            </div>
+                            <div class="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                                <span>Periode: <strong class="text-slate-700 dark:text-slate-300">{{ v.period }}</strong></span>
+                                <span>Berlaku s/d {{ v.valid_until || '-' }}</span>
+                            </div>
+                            <div v-if="v.is_redeemed" class="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-slate-800">
+                                <span>{{ v.claimed_at || '-' }}</span>
+                                <span v-if="v.transaction_code" class="font-mono font-semibold text-teal-600 dark:text-teal-400">{{ v.transaction_code }}</span>
+                            </div>
+                        </div>
+                    </div>
+
                     <div v-if="vouchers.links?.length" class="p-4 border-t border-slate-100 dark:border-slate-800">
                         <Pagination :links="vouchers.links" />
                     </div>
                 </div>
-            </div>
+            </PageContainer>
         </div>
     </PosLayout>
 </template>

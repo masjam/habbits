@@ -145,6 +145,7 @@ class VoucherReportController extends Controller
                     'nominal'          => $voucher->getRewardNumericValue(),
                     'status'           => $voucher->isRedeemed() ? 'claimed' : ($voucher->isExpired() ? 'expired' : 'active'),
                     'is_redeemed'      => $voucher->isRedeemed(),
+                    'is_rfid_converted' => str_starts_with((string) $voucher->transaction_code, 'TOPUP-VCR-'),
                     'is_expired'       => $voucher->isExpired(),
                     'transaction_code' => $voucher->transaction_code,
                     'claimed_at'       => $voucher->claimed_at?->timezone('Asia/Jakarta')->format('d M Y, H:i'),

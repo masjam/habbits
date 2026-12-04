@@ -354,4 +354,99 @@ class LaporanAndVoucherTest extends TestCase
                 ->where('vouchers.data.0.voucher_code', $voucher->voucher_code)
             );
     }
+
+    public function test_admin_and_koperasi_voucher_lists_expose_accurate_is_rfid_converted_flag(): void
+    {
+        $period = Carbon::now('Asia/Jakarta')->format('Y-m');
+        $validUntil = Carbon::now('Asia/Jakarta')->addDays(30)->format('Y-m-d');
+
+        $pegawaiC = User::factory()->create([
+            'name' => 'Zainal Abidin',
+            'email' => 'zainal@example.com',
+            'gender' => 'L',
+            'divisi' => 'Umum',
+            'password' => Hash::make('password'),
+        ]);
+        $pegawaiC->assignRole('user');
+
+        $activeVoucher = HabitVoucher::create([
+            'user_id' => $pegawaiC->id,
+            'voucher_code' => 'SDAM-VCR-ACTIVE-01',
+            'period' => $period,
+            'title' => 'Voucher Aktif',
+            'reward_title' => 'Reward Apresiasi Habit',
+            'reward_value' => 'Voucher Belanja Koperasi Rp 50.000',
+            'target_percentage' => 80.0,
+            'achieved_percentage' => 85.0,
+            'status' => 'active',
+            'valid_until' => $validUntil,
+        ]);
+
+        $koperasiVoucher = HabitVoucher::create([
+            'user_id' => $this->pegawaiB->id,
+            'voucher_code' => 'SDAM-VCR-KOP-02',
+            'period' => $period,
+            'title' => 'Voucher Koperasi',
+            'reward_title' => 'Reward Apresiasi Habit',
+            'reward_value' => 'Voucher Belanja Koperasi Rp 50.000',
+            'target_percentage' => 80.0,
+            'achieved_percentage' => 88.0,
+            'status' => 'claimed',
+            'claimed_at' => now(),
+            'redeemed_by' => $this->admin->id,
+            'transaction_code' => 'WRG-VCR-202612-0002',
+            'valid_until' => $validUntil,
+        ]);
+
+        $rfidVoucher = HabitVoucher::create([
+            'user_id' => $this->pegawaiA->id,
+            'voucher_code' => 'SDAM-VCR-RFID-03',
+            'period' => $period,
+            'title' => 'Voucher Saldo RFID',
+            'reward_title' => 'Reward Apresiasi Habit',
+            'reward_value' => 'Voucher Belanja Koperasi Rp 50.000',
+            'target_percentage' => 80.0,
+            'achieved_percentage' => 92.0,
+            'status' => 'claimed',
+            'claimed_at' => now(),
+            'redeemed_by' => $this->pegawaiA->id,
+            'transaction_code' => 'TOPUP-VCR-SDAM-VCR-RFID-03',
+            'valid_until' => $validUntil,
+        ]);
+
+        $this->actingAs($this->admin)
+            ->get(route('admin.vouchers.index', [
+                'period' => $period,
+                'status' => 'generated',
+                'per_page' => 15,
+            ]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Admin/Vouchers/Index')
+                ->has('reportData.data', 3)
+                ->where('reportData.data.0.voucher.code', $rfidVoucher->voucher_code)
+                ->where('reportData.data.0.voucher.is_rfid_converted', true)
+                ->where('reportData.data.1.voucher.code', $koperasiVoucher->voucher_code)
+                ->where('reportData.data.1.voucher.is_rfid_converted', false)
+                ->where('reportData.data.2.voucher.code', $activeVoucher->voucher_code)
+                ->where('reportData.data.2.voucher.is_rfid_converted', false)
+            );
+
+        $koperasi = User::factory()->create(['password' => Hash::make('password')]);
+        $koperasi->assignRole('koperasi');
+
+        $this->actingAs($koperasi)
+            ->get(route('koperasi.vouchers', ['period' => $period]))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('Koperasi/Vouchers')
+                ->has('vouchers.data', 3)
+                ->where('vouchers.data.0.voucher_code', $rfidVoucher->voucher_code)
+                ->where('vouchers.data.0.is_rfid_converted', true)
+                ->where('vouchers.data.1.voucher_code', $koperasiVoucher->voucher_code)
+                ->where('vouchers.data.1.is_rfid_converted', false)
+                ->where('vouchers.data.2.voucher_code', $activeVoucher->voucher_code)
+                ->where('vouchers.data.2.is_rfid_converted', false)
+            );
+    }
 }

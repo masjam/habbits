@@ -9,7 +9,7 @@ import Modal from '@/Components/UI/Modal.vue'
 import StatCard from '@/Components/Dashboard/StatCard.vue'
 import { useConfirm } from '@/Composables/useConfirm'
 import { useToast } from '@/Composables/useToast'
-import { formatNumber, formatPercent, formatRupiah } from '@/utils/formatters'
+import { formatNumber, formatPercent, formatRupiah, getVoucherStatusBadge } from '@/utils/formatters'
 
 const props = defineProps({
     period: { type: String, required: true },
@@ -207,14 +207,10 @@ const saveSettings = () => {
 
 const voucherBadge = (item) => {
     const v = item.voucher
-    if (!v) {
-        return item.is_qualified
-            ? { label: 'Siap Terbit', cls: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800/60' }
-            : { label: 'Belum Target', cls: 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700' }
-    }
-    if (v.is_redeemed) return { label: 'Sudah Ditebus', cls: 'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700' }
-    if (v.is_expired) return { label: 'Kedaluwarsa', cls: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800/60' }
-    return { label: 'Tersedia', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-800/60' }
+    if (v) return getVoucherStatusBadge(v)
+    return item.is_qualified
+        ? { label: 'Siap Terbit', cls: 'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800/60' }
+        : { label: 'Belum Target', cls: 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-400 dark:border-slate-700' }
 }
 
 const inputClass = 'w-full px-3 py-2 text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-primary-500/20 focus:border-primary-500 transition-colors'

@@ -86,6 +86,7 @@ class HabitVoucherController extends Controller
             'isTargetReached'    => $achievement['is_target_reached'],
             'currentVoucher'     => $currentVoucher ? [
                 'id'                  => $currentVoucher->id,
+                'period'              => $currentVoucher->period,
                 'voucher_code'        => $currentVoucher->voucher_code,
                 'title'               => $currentVoucher->title,
                 'description'         => $currentVoucher->description,
@@ -98,7 +99,7 @@ class HabitVoucherController extends Controller
                 'claimed_at'          => $currentVoucher->claimed_at ? $currentVoucher->claimed_at->format('d M Y, H:i') : null,
                 'redeemed_by_name'    => $currentVoucher->redeemer?->name,
                 'generated_at'        => $currentVoucher->generated_at ? $currentVoucher->generated_at->format('d M Y, H:i') : null,
-                'valid_until'         => $currentVoucher->valid_until ? $currentVoucher->valid_until->format('d M Y') : null,
+                'valid_until'         => $currentVoucher->valid_until?->format('Y-m-d'),
                 'is_expired'          => $currentVoucher->isExpired(),
                 'is_rfid_converted'   => str_starts_with((string) $currentVoucher->transaction_code, 'TOPUP-VCR-'),
             ] : null,
@@ -114,7 +115,7 @@ class HabitVoucherController extends Controller
                 'status'              => $v->status,
                 'is_redeemed'         => $v->isRedeemed(),
                 'claimed_at'          => $v->claimed_at ? $v->claimed_at->format('d M Y, H:i') : null,
-                'valid_until'         => $v->valid_until ? $v->valid_until->format('d M Y') : null,
+                'valid_until'         => $v->valid_until?->format('Y-m-d'),
                 'is_expired'          => $v->isExpired(),
                 'is_rfid_converted'   => str_starts_with((string) $v->transaction_code, 'TOPUP-VCR-'),
             ]),
@@ -165,22 +166,41 @@ class HabitVoucherController extends Controller
             abort(403, 'Anda tidak berhak mentransfer voucher ini.');
         }
 
-        if ($voucher->isRedeemed()) {
-            return redirect()->back()->with('warning', 'Voucher ini sudah pernah ditukarkan / dikonversi.');
-        }
+        $result = DB::transaction(function () use ($voucher, $user) {
+            $lockedVoucher = HabitVoucher::where('id', $voucher->id)->lockForUpdate()->firstOrFail();
+            $lockedUser = User::where('id', $user->id)->lockForUpdate()->firstOrFail();
 
-        if ($voucher->isExpired()) {
-            return redirect()->back()->with('error', 'Voucher telah kedaluwarsa.');
-        }
+            if ($lockedVoucher->isRedeemed()) {
+                return [
+                    'type' => 'warning',
+                    'message' => 'Voucher ini sudah pernah ditukarkan / dikonversi.',
+                ];
+            }
 
-        $success = $user->convertVoucherToBalance($voucher, $user);
+            if ($lockedVoucher->isExpired()) {
+                return [
+                    'type' => 'error',
+                    'message' => 'Voucher telah kedaluwarsa.',
+                ];
+            }
 
-        if (!$success) {
-            return redirect()->back()->with('error', 'Gagal mentransfer voucher ke saldo kartu.');
-        }
+            $success = $lockedUser->convertVoucherToBalance($lockedVoucher, $lockedUser);
 
-        $formattedAmount = 'Rp ' . number_format($voucher->getRewardNumericValue(), 0, ',', '.');
-        return redirect()->back()->with('success', "Alhamdulillah! Voucher {$voucher->voucher_code} senilai {$formattedAmount} berhasil ditransfer menjadi Saldo Kartu RFID Presensi Anda. Saldo sekarang: Rp " . number_format($user->coop_balance, 0, ',', '.') . ".");
+            if (!$success) {
+                return [
+                    'type' => 'error',
+                    'message' => 'Gagal mentransfer voucher ke saldo kartu.',
+                ];
+            }
+
+            $formattedAmount = 'Rp ' . number_format($lockedVoucher->getRewardNumericValue(), 0, ',', '.');
+            return [
+                'type' => 'success',
+                'message' => "Alhamdulillah! Voucher {$lockedVoucher->voucher_code} senilai {$formattedAmount} berhasil ditransfer menjadi Saldo Kartu RFID Presensi Anda. Saldo sekarang: Rp " . number_format($lockedUser->coop_balance, 0, ',', '.') . ".",
+            ];
+        });
+
+        return redirect()->back()->with($result['type'], $result['message']);
     }
 
     /**

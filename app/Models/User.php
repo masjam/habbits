@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Facades\DB;
 use NotificationChannels\WebPush\HasPushSubscriptions;
 use Spatie\Permission\Traits\HasRoles;
 
@@ -444,30 +445,46 @@ class User extends Authenticatable
      */
     public function convertVoucherToBalance(HabitVoucher $voucher, ?User $operator = null): bool
     {
-        if ($voucher->user_id !== $this->id || $voucher->isRedeemed() || $voucher->isExpired()) {
-            return false;
-        }
+        return DB::transaction(function () use ($voucher, $operator) {
+            // Lock HabitVoucher first, then User to match revertFromRfid() and prevent deadlocks
+            $lockedVoucher = HabitVoucher::where('id', $voucher->id)->lockForUpdate()->first();
+            $lockedUser = self::where('id', $this->id)->lockForUpdate()->first();
 
-        $numericValue = $voucher->getRewardNumericValue();
+            if (
+                !$lockedVoucher ||
+                !$lockedUser ||
+                $lockedVoucher->user_id !== $lockedUser->id ||
+                $lockedVoucher->isRedeemed() ||
+                $lockedVoucher->isExpired() ||
+                !empty($lockedVoucher->transaction_code)
+            ) {
+                return false;
+            }
 
-        $voucher->update([
-            'status'           => 'claimed',
-            'claimed_at'       => now(),
-            'redeemed_by'      => $operator?->id ?? $this->id,
-            'redemption_notes' => 'Dikonversi ke Saldo Kartu RFID Presensi Guru',
-            'discount_amount'  => $numericValue,
-            'transaction_code' => 'TOPUP-VCR-' . $voucher->voucher_code,
-        ]);
+            $numericValue = $lockedVoucher->getRewardNumericValue();
 
-        $this->addCoopBalance(
-            $numericValue,
-            'voucher_conversion',
-            $voucher->voucher_code,
-            "Konversi {$voucher->title} ({$voucher->reward_value}) ke Saldo Kartu RFID",
-            $operator
-        );
+            $lockedVoucher->update([
+                'status'           => 'claimed',
+                'claimed_at'       => now(),
+                'redeemed_by'      => $operator?->id ?? $lockedUser->id,
+                'redemption_notes' => 'Dikonversi ke Saldo Kartu RFID Presensi Guru',
+                'discount_amount'  => $numericValue,
+                'transaction_code' => 'TOPUP-VCR-' . $lockedVoucher->voucher_code,
+            ]);
 
-        return true;
+            $lockedUser->addCoopBalance(
+                $numericValue,
+                'voucher_conversion',
+                $lockedVoucher->voucher_code,
+                "Konversi {$lockedVoucher->title} ({$lockedVoucher->reward_value}) ke Saldo Kartu RFID",
+                $operator
+            );
+
+            $this->setRawAttributes($lockedUser->getAttributes(), true);
+            $voucher->setRawAttributes($lockedVoucher->getAttributes(), true);
+
+            return true;
+        });
     }
 
     /**
