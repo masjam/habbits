@@ -39,12 +39,7 @@ class VoucherReportController extends Controller
 
         $startOfMonth = $periodDate->copy()->startOfMonth()->toDateString();
         $endOfMonth = $periodDate->copy()->endOfMonth()->toDateString();
-        $daysInMonth = $periodDate->daysInMonth;
-
-        $dailyMax = Habit::allActiveCached()
-            ->where('is_pengganti_haid', false)
-            ->sum('skor_maksimal') ?: 100;
-        $maxPossibleScore = (int) ($dailyMax * $daysInMonth);
+        $maxPossibleScore = HabitVoucher::getMaxPossibleScoreForMonth($periodDate);
 
         $settingTarget = Setting::get('monthly_target_score');
         $globalTarget = $settingTarget !== null ? (float) $settingTarget : 80.0;
@@ -86,15 +81,7 @@ class VoucherReportController extends Controller
         foreach ($users as $u) {
             $totalScore = (int) ($u->habit_logs_sum_skor_diperoleh ?? 0);
             $achievedPct = $maxPossibleScore > 0 ? round(($totalScore / $maxPossibleScore) * 100, 1) : 0.0;
-
-            $targetPct = $globalTarget;
-            if ($u->status_kehadiran !== 'Aktif' && !is_null($u->target_tidak_aktif)) {
-                $targetPct = (float) $u->target_tidak_aktif;
-            } elseif (!is_null($u->personal_target)) {
-                $targetPct = (float) $u->personal_target;
-            } elseif (!empty($u->divisi) && isset($divisionTargets[$u->divisi])) {
-                $targetPct = (float) $divisionTargets[$u->divisi];
-            }
+            $targetPct = HabitVoucher::getEffectiveTargetForUser($u, $globalTarget, $divisionTargets);
 
             $isQualified = ($achievedPct >= $targetPct) && ($totalScore > 0);
             $voucher = $existingVouchers->get($u->id);

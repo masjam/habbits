@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Traits\HasUuid;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -33,6 +34,9 @@ class CoopTransaction extends Model
         'bon_status',
         'items',
         'notes',
+        'voided_at',
+        'voided_by',
+        'void_reason',
     ];
 
     protected $casts = [
@@ -45,7 +49,30 @@ class CoopTransaction extends Model
         'bon_amount'       => 'float',
         'bon_paid_amount'  => 'float',
         'items'            => 'array',
+        'voided_at'        => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        static::addGlobalScope('not_voided', function (Builder $builder) {
+            $builder->whereNull('coop_transactions.voided_at');
+        });
+    }
+
+    public static function withVoided(): Builder
+    {
+        return static::withoutGlobalScope('not_voided');
+    }
+
+    public function isVoided(): bool
+    {
+        return !is_null($this->voided_at);
+    }
+
+    public function voider(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'voided_by');
+    }
 
     public function cashier(): BelongsTo
     {

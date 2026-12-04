@@ -16,6 +16,8 @@ use App\Models\CoopTransaction;
 use App\Models\HabitVoucher;
 use App\Models\Setting;
 use App\Models\User;
+use App\Services\Koperasi\CashFlowService;
+use App\Services\Koperasi\PosCheckoutService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -59,7 +61,7 @@ class PosController extends Controller
     /**
      * Tampilkan daftar voucher reward habit pegawai di modul Koperasi (/koperasi/vouchers).
      */
-    public function vouchers(Request $request)
+    public function vouchers(Request $request, CashFlowService $cashFlowService)
     {
         $today = Carbon::today('Asia/Jakarta');
         $todayStr = $today->toDateString();
@@ -77,13 +79,7 @@ class PosController extends Controller
                 });
             });
 
-        $allForStats = (clone $baseQuery)->get(['id', 'status', 'valid_until', 'discount_amount', 'reward_value']);
-        $totalCount = $allForStats->count();
-        $claimedCount = $allForStats->where('status', 'claimed')->count();
-        $expiredCount = $allForStats->filter(fn ($v) => $v->isExpired())->count();
-        $activeVouchers = $allForStats->filter(fn ($v) => $v->isUnredeemed());
-        $activeCount = $activeVouchers->count();
-        $activeTotalValue = $activeVouchers->sum(fn ($v) => $v->getRewardNumericValue());
+        $voucherReport = $cashFlowService->voucherReport($period);
 
         $filteredQuery = (clone $baseQuery)
             ->when($status === 'claimed', fn ($q) => $q->where('status', 'claimed'))
@@ -129,13 +125,8 @@ class PosController extends Controller
                 'status' => $status,
                 'search' => $search,
             ],
-            'stats' => [
-                'total' => $totalCount,
-                'active' => $activeCount,
-                'claimed' => $claimedCount,
-                'expired' => $expiredCount,
-                'active_value' => $activeTotalValue,
-            ],
+            'stats'            => $voucherReport['stats'],
+            'periodSummary'    => $voucherReport['periodSummary'],
             'availablePeriods' => $availablePeriods,
         ]);
     }
@@ -143,16 +134,34 @@ class PosController extends Controller
     /**
      * Tampilkan halaman utama Sistem POS Kasir Koperasi Rabbani.
      */
-    public function index(Request $request)
+    public function index(Request $request, CashFlowService $cashFlowService)
     {
         $today = Carbon::today();
         $cashier = auth()->user();
 
-        // 1. Ambil katalog produk koperasi aktif
+        // 1. Ambil katalog produk koperasi aktif, urutkan dari yang paling sering dibeli
+        $soldCounts = [];
+        CoopTransaction::query()->get(['items'])->each(function ($t) use (&$soldCounts) {
+            if (!is_array($t->items)) {
+                return;
+            }
+            foreach ($t->items as $item) {
+                $pid = (int) ($item['id'] ?? 0);
+                if ($pid > 0) {
+                    $soldCounts[$pid] = ($soldCounts[$pid] ?? 0) + (int) ($item['qty'] ?? 1);
+                }
+            }
+        });
+
         $products = CoopProduct::where('is_active', true)
-            ->orderBy('category')
             ->orderBy('name')
-            ->get();
+            ->get()
+            ->map(function ($p) use ($soldCounts) {
+                $p->sold_count = $soldCounts[$p->id] ?? 0;
+                return $p;
+            })
+            ->sortByDesc('sold_count')
+            ->values();
 
         $categories = CoopProduct::where('is_active', true)
             ->distinct()
@@ -161,22 +170,8 @@ class PosController extends Controller
             ->values()
             ->toArray();
 
-        // 2. Statistik Kasir Hari Ini
-        $todayTrxQuery = CoopTransaction::whereDate('created_at', $today);
-        $todaySalesCount = (clone $todayTrxQuery)->count();
-        $todayTotalGross = (clone $todayTrxQuery)->sum('total_amount');
-        $todayVoucherAmount = (clone $todayTrxQuery)->sum('voucher_amount');
-        $todayRfidAmount = (clone $todayTrxQuery)->sum('rfid_paid_amount');
-        $todayCashAmount = (clone $todayTrxQuery)->sum('cash_paid_amount');
-
-        $todayTopupQuery = CoopBalanceLog::where('type', 'topup')->whereDate('created_at', $today);
-        $todayTopupCount = (clone $todayTopupQuery)->count();
-        $todayTopupAmount = (float) (clone $todayTopupQuery)->sum('amount');
-
-        // Tambahkan juga jika ada voucher redeemed langsung lama
-        $legacyVoucherCount = HabitVoucher::whereNotNull('claimed_at')
-            ->whereDate('claimed_at', $today)
-            ->count();
+        // 2. Statistik Kasir Hari Ini (dipakai bersama Web & API)
+        $todayStats = $cashFlowService->todayPosStats($today);
 
         // 3. Transaksi Terakhir Kasir
         $recentTransactions = CoopTransaction::with(['customer', 'cashier'])
@@ -236,18 +231,7 @@ class PosController extends Controller
             'products'           => $products,
             'categories'         => $categories,
             'activeDiscounts'    => $activeDiscounts,
-            'todayStats'         => [
-                'sales_count'     => $todaySalesCount,
-                'total_gross'     => (float) $todayTotalGross,
-                'voucher_used'    => (float) $todayVoucherAmount,
-                'rfid_used'       => (float) $todayRfidAmount,
-                'cash_received'      => (float) $todayCashAmount,
-                'topup_count'        => $todayTopupCount,
-                'topup_amount'       => $todayTopupAmount,
-                'total_income_today' => (float) $todayCashAmount + $todayTopupAmount,
-                'voucher_claimed'    => max($todaySalesCount, $legacyVoucherCount),
-                'date'            => $today->locale('id')->isoFormat('dddd, D MMMM Y'),
-            ],
+            'todayStats'         => $todayStats,
             'recentTransactions' => $recentTransactions,
             'storeInfo'          => $storeInfo,
             'lastReceipt'        => session('lastReceipt'),
@@ -281,43 +265,10 @@ class PosController extends Controller
         }
 
         if ($user) {
-            // Ambil voucher aktif milik pegawai ini (jika ada)
-            $activeVouchers = HabitVoucher::where('user_id', $user->id)
-                ->where('status', 'active')
-                ->whereNull('claimed_at')
-                ->get()
-                ->map(fn($v) => [
-                    'id'           => $v->id,
-                    'code'         => $v->voucher_code,
-                    'title'        => $v->title,
-                    'reward_title' => $v->reward_title,
-                    'reward_value' => $v->reward_value,
-                    'reward_num'   => $v->getRewardNumericValue(),
-                    'period'       => $v->period,
-                    'valid_until'  => $v->valid_until ? $v->valid_until->format('d M Y') : '-',
-                ]);
-
-            $currentBon = (float) CoopTransaction::where('user_id', $user->id)
-                ->whereIn('bon_status', ['unpaid', 'partial'])
-                ->sum(DB::raw('bon_amount - bon_paid_amount'));
-
             return response()->json([
                 'success'  => true,
                 'message'  => "Kartu RFID milik {$user->name} berhasil terdeteksi!",
-                'customer' => [
-                    'customer_type'     => 'user',
-                    'member_sub_type'   => 'pegawai',
-                    'id'                => $user->id,
-                    'name'              => $user->name,
-                    'nip'               => $user->nip ?: '-',
-                    'divisi'            => $user->divisi ?: 'Pegawai',
-                    'rfid_uid'          => $user->rfid_uid ?: '-',
-                    'coop_balance'      => (float) $user->coop_balance,
-                    'formatted_balance' => 'Rp ' . number_format($user->coop_balance, 0, ',', '.'),
-                    'bon_limit'         => (float) ($user->coop_bon_limit ?? 0),
-                    'current_bon'       => $currentBon,
-                    'active_vouchers'   => $activeVouchers,
-                ],
+                'customer' => $this->formatUserCustomer($user),
             ]);
         }
 
@@ -340,28 +291,109 @@ class PosController extends Controller
             ], 404);
         }
 
+        return response()->json([
+            'success'  => true,
+            'message'  => "Member {$member->name} ({$member->type_label}) berhasil terdeteksi!",
+            'customer' => $this->formatCoopMemberCustomer($member),
+        ]);
+    }
+
+    /**
+     * Cari daftar Pegawai / Member untuk pilihan pelanggan saat checkout POS.
+     */
+    public function searchCustomers(Request $request): JsonResponse
+    {
+        $q = trim((string) $request->query('q', ''));
+
+        $users = User::nonAdmin()
+            ->when($q !== '', function ($query) use ($q) {
+                $query->where(function ($sub) use ($q) {
+                    $sub->where('name', 'like', "%{$q}%")
+                        ->orWhere('nip', 'like', "%{$q}%")
+                        ->orWhere('rfid_uid', $q);
+                });
+            })
+            ->orderBy('name')
+            ->limit(10)
+            ->get()
+            ->map(fn ($u) => $this->formatUserCustomer($u));
+
+        $members = CoopMember::where('is_active', true)
+            ->when($q !== '', function ($query) use ($q) {
+                $query->where(function ($sub) use ($q) {
+                    $sub->where('name', 'like', "%{$q}%")
+                        ->orWhere('member_code', 'like', "%{$q}%")
+                        ->orWhere('rfid_uid', $q);
+                });
+            })
+            ->orderBy('name')
+            ->limit(10)
+            ->get()
+            ->map(fn ($m) => $this->formatCoopMemberCustomer($m));
+
+        return response()->json([
+            'customers' => $users->concat($members)->take(12)->values(),
+        ]);
+    }
+
+    private function formatUserCustomer(User $user): array
+    {
+        $activeVouchers = HabitVoucher::where('user_id', $user->id)
+            ->where('status', 'active')
+            ->whereNull('claimed_at')
+            ->where(fn ($q) => $q->whereNull('valid_until')->orWhereDate('valid_until', '>=', Carbon::today()))
+            ->get()
+            ->map(fn ($v) => [
+                'id'           => $v->id,
+                'code'         => $v->voucher_code,
+                'title'        => $v->title,
+                'reward_title' => $v->reward_title,
+                'reward_value' => $v->reward_value,
+                'reward_num'   => $v->getRewardNumericValue(),
+                'period'       => $v->period,
+                'valid_until'  => $v->valid_until ? $v->valid_until->format('d M Y') : '-',
+            ]);
+
+        $currentBon = (float) CoopTransaction::where('user_id', $user->id)
+            ->whereIn('bon_status', ['unpaid', 'partial'])
+            ->sum(DB::raw('bon_amount - bon_paid_amount'));
+
+        return [
+            'customer_type'     => 'user',
+            'member_sub_type'   => 'pegawai',
+            'id'                => $user->id,
+            'name'              => $user->name,
+            'nip'               => $user->nip ?: '-',
+            'divisi'            => $user->divisi ?: 'Pegawai',
+            'rfid_uid'          => $user->rfid_uid ?: '-',
+            'coop_balance'      => (float) $user->coop_balance,
+            'formatted_balance' => 'Rp ' . number_format($user->coop_balance, 0, ',', '.'),
+            'bon_limit'         => (float) ($user->coop_bon_limit ?? 0),
+            'current_bon'       => $currentBon,
+            'active_vouchers'   => $activeVouchers,
+        ];
+    }
+
+    private function formatCoopMemberCustomer(CoopMember $member): array
+    {
         $currentBon = (float) CoopTransaction::where('member_id', $member->id)
             ->whereIn('bon_status', ['unpaid', 'partial'])
             ->sum(DB::raw('bon_amount - bon_paid_amount'));
 
-        return response()->json([
-            'success'  => true,
-            'message'  => "Member {$member->name} ({$member->type_label}) berhasil terdeteksi!",
-            'customer' => [
-                'customer_type'     => 'member',
-                'member_sub_type'   => $member->type,
-                'id'                => $member->id,
-                'name'              => $member->name,
-                'nip'               => $member->member_code,
-                'divisi'            => $member->type_label,
-                'rfid_uid'          => $member->rfid_uid ?: '-',
-                'coop_balance'      => (float) $member->coop_balance,
-                'formatted_balance' => 'Rp ' . number_format($member->coop_balance, 0, ',', '.'),
-                'bon_limit'         => (float) $member->bon_limit,
-                'current_bon'       => $currentBon,
-                'active_vouchers'   => [],
-            ],
-        ]);
+        return [
+            'customer_type'     => 'member',
+            'member_sub_type'   => $member->type,
+            'id'                => $member->id,
+            'name'              => $member->name,
+            'nip'               => $member->member_code,
+            'divisi'            => $member->type_label,
+            'rfid_uid'          => $member->rfid_uid ?: '-',
+            'coop_balance'      => (float) $member->coop_balance,
+            'formatted_balance' => 'Rp ' . number_format($member->coop_balance, 0, ',', '.'),
+            'bon_limit'         => (float) $member->bon_limit,
+            'current_bon'       => $currentBon,
+            'active_vouchers'   => [],
+        ];
     }
 
     /**
@@ -551,15 +583,15 @@ class PosController extends Controller
     /**
      * Proses Transaksi Belanja POS Koperasi (Checkout Keranjang).
      */
-    public function checkout(Request $request)
+    public function checkout(Request $request, PosCheckoutService $checkoutService)
     {
-        $request->validate([
+        $validated = $request->validate([
             'items'            => 'required|array|min:1',
-            'items.*.id'       => 'nullable',
-            'items.*.name'     => 'required|string',
-            'items.*.price'    => 'required|numeric|min:0',
+            'items.*.id'       => 'required|integer|exists:coop_products,id',
+            'items.*.name'     => 'nullable|string',
+            'items.*.price'    => 'nullable|numeric|min:0',
             'items.*.qty'      => 'required|integer|min:1',
-            'items.*.subtotal' => 'required|numeric|min:0',
+            'items.*.subtotal' => 'nullable|numeric|min:0',
             'payment_method'   => 'required|in:cash,rfid_card,voucher,split,qris,bon',
             'customer_type'    => 'nullable|in:user,member',
             'customer_id'      => 'nullable|integer',
@@ -570,249 +602,17 @@ class PosController extends Controller
             'notes'            => 'nullable|string|max:255',
         ]);
 
-        $cashier = auth()->user();
-        $items = $request->input('items', []);
-        $totalGross = (float) collect($items)->sum('subtotal');
-        $paymentMethod = $request->payment_method;
-
-        $customerType = $request->input('customer_type', 'user');
-        $customer = null;
-
-        if ($request->filled('customer_id')) {
-            $customer = $customerType === 'member'
-                ? CoopMember::find($request->customer_id)
-                : User::nonAdmin()->find($request->customer_id);
-        }
-
-        // Ambil produk lebih awal agar kategori & cost_price tersedia untuk kalkulasi diskon
-        $productIds = collect($items)->pluck('id')->filter()->unique()->values();
-        $productsMap = $productIds->isNotEmpty()
-            ? CoopProduct::whereIn('id', $productIds)->get()->keyBy('id')
-            : collect();
-        $productCategoryMap = $productsMap->mapWithKeys(fn ($p) => [$p->id => $p->category])->all();
-
-        $memberSubType = $customer instanceof CoopMember
-            ? $customer->type
-            : ($customer instanceof User ? 'pegawai' : null);
-
-        // 1. Hitung Diskon Promo (Event / Member / Kategori) secara server-side
-        $appliedDiscount = null;
-        $discountAmount = 0.0;
-        if (!$request->boolean('skip_discount')) {
-            if ($request->filled('discount_id')) {
-                $candidate = CoopDiscount::activeOn()->find($request->discount_id);
-                if ($candidate) {
-                    $calc = $candidate->calculateDiscount($items, $customer ? $customerType : null, $memberSubType, $productCategoryMap);
-                    if ($calc > 0) {
-                        $appliedDiscount = $candidate;
-                        $discountAmount = $calc;
-                    }
-                }
-            } else {
-                foreach (CoopDiscount::activeOn()->get() as $candidate) {
-                    $calc = $candidate->calculateDiscount($items, $customer ? $customerType : null, $memberSubType, $productCategoryMap);
-                    if ($calc > $discountAmount) {
-                        $discountAmount = $calc;
-                        $appliedDiscount = $candidate;
-                    }
-                }
-            }
-        }
-
-        $payableAfterDiscount = max(0.0, $totalGross - $discountAmount);
-
-        $voucher = null;
-        $voucherAmount = 0.0;
-
-        // 2. Validasi jika ada Voucher Habit yang digunakan
-        if ($request->filled('voucher_code')) {
-            $vCode = trim($request->voucher_code);
-            $voucher = HabitVoucher::where('voucher_code', $vCode)->first();
-            if ($voucher && !$voucher->isRedeemed() && !$voucher->isExpired()) {
-                $voucherVal = $voucher->getRewardNumericValue();
-                $voucherAmount = min($voucherVal, $payableAfterDiscount);
-            }
-        }
-
-        // Sisa tagihan setelah dipotong diskon dan voucher
-        $payableAfterVoucher = max(0.0, $payableAfterDiscount - $voucherAmount);
-
-        $rfidPaidAmount = 0.0;
-        $cashPaidAmount = 0.0;
-        $changeAmount = 0.0;
-        $bonAmount = 0.0;
-        $bonStatus = null;
-
-        // 2. Pemrosesan Berdasarkan Metode Pembayaran
-        if ($paymentMethod === 'bon') {
-            if (!$customer) {
-                return redirect()->back()->with('error', 'Pegawai atau Member wajib dipilih untuk transaksi BON / Kasbon.');
-            }
-
-            $bonLimit = $customer instanceof CoopMember
-                ? (float) $customer->bon_limit
-                : (float) ($customer->coop_bon_limit ?? 0);
-
-            if ($bonLimit > 0) {
-                $ownerCol = $customer instanceof CoopMember ? 'member_id' : 'user_id';
-                $currentBon = (float) CoopTransaction::where($ownerCol, $customer->id)
-                    ->whereIn('bon_status', ['unpaid', 'partial'])
-                    ->sum(DB::raw('bon_amount - bon_paid_amount'));
-
-                if (($currentBon + $payableAfterVoucher) > $bonLimit) {
-                    return redirect()->back()->with('error', "Transaksi melebihi batas BON {$customer->name} (Limit: Rp " . number_format($bonLimit, 0, ',', '.') . ").");
-                }
-            }
-
-            $bonAmount = $payableAfterVoucher;
-            $bonStatus = $bonAmount > 0 ? 'unpaid' : 'paid';
-        } elseif ($paymentMethod === 'rfid_card') {
-            if (!$customer) {
-                return redirect()->back()->with('error', 'Kartu RFID pegawai / data pelanggan wajib terdeteksi untuk pembayaran kartu RFID.');
-            }
-
-            if ($customer->coop_balance < $payableAfterVoucher) {
-                return redirect()->back()->with('error', "Saldo Kartu RFID {$customer->name} (Rp " . number_format($customer->coop_balance, 0, ',', '.') . ") tidak mencukupi untuk tagihan Rp " . number_format($payableAfterVoucher, 0, ',', '.') . ". Silakan pilih metode Split atau Tunai.");
-            }
-
-            $rfidPaidAmount = $payableAfterVoucher;
-        } elseif ($paymentMethod === 'voucher') {
-            if ($voucherAmount < $payableAfterDiscount) {
-                return redirect()->back()->with('error', "Voucher tidak mencukupi untuk pembayaran penuh. Silakan pilih metode Tunai atau Kartu RFID.");
-            }
-        } elseif ($paymentMethod === 'split') {
-            // Kombinasi: Saldo Kartu RFID + Tunai
-            if (!$customer) {
-                return redirect()->back()->with('error', 'Data pelanggan kartu RFID wajib dipilih untuk metode split.');
-            }
-
-            // Gunakan seluruh sisa saldo kartu RFID
-            $rfidPaidAmount = min((float) $customer->coop_balance, $payableAfterVoucher);
-            $remainingToPay = max(0.0, $payableAfterVoucher - $rfidPaidAmount);
-
-            $cashReceived = (float) ($request->cash_paid ?: $remainingToPay);
-            if ($cashReceived < $remainingToPay) {
-                return redirect()->back()->with('error', "Uang tunai kurang. Sisa tagihan setelah saldo RFID adalah Rp " . number_format($remainingToPay, 0, ',', '.') . ".");
-            }
-
-            $cashPaidAmount = $cashReceived;
-            $changeAmount = max(0.0, $cashReceived - $remainingToPay);
-        } else {
-            // Tunai / Cash atau QRIS
-            $cashReceived = (float) ($request->cash_paid ?: $payableAfterVoucher);
-            if ($cashReceived < $payableAfterVoucher && $paymentMethod === 'cash') {
-                return redirect()->back()->with('error', "Uang tunai yang diterima (Rp " . number_format($cashReceived, 0, ',', '.') . ") kurang dari total tagihan (Rp " . number_format($payableAfterVoucher, 0, ',', '.') . ").");
-            }
-
-            $cashPaidAmount = $cashReceived;
-            $changeAmount = max(0.0, $cashReceived - $payableAfterVoucher);
-        }
-
-        DB::beginTransaction();
         try {
-            $datePrefix = Carbon::now()->format('Ymd');
-            $randomSuffix = strtoupper(Str::random(4));
-            $transactionCode = 'WRG-' . $datePrefix . '-' . $randomSuffix;
-
-            $items = collect($items)->map(function ($item) use ($productsMap) {
-                $prod = !empty($item['id']) ? $productsMap->get($item['id']) : null;
-                $item['cost_price'] = (float) ($prod?->cost_price ?? 0);
-                return $item;
-            })->all();
-
-            // Simpan Transaksi POS
-            $transaction = CoopTransaction::create([
-                'transaction_code' => $transactionCode,
-                'cashier_id'       => $cashier->id,
-                'user_id'          => $customer instanceof User ? $customer->id : null,
-                'member_id'        => $customer instanceof CoopMember ? $customer->id : null,
-                'voucher_id'       => $voucher?->id,
-                'discount_id'      => $appliedDiscount?->id,
-                'payment_method'   => $paymentMethod,
-                'total_amount'     => $totalGross,
-                'discount_amount'  => $discountAmount,
-                'discount_name'    => $appliedDiscount?->name,
-                'voucher_amount'   => $voucherAmount,
-                'rfid_paid_amount' => $rfidPaidAmount,
-                'cash_paid_amount' => $cashPaidAmount,
-                'change_amount'    => $changeAmount,
-                'bon_amount'       => $bonAmount,
-                'bon_paid_amount'  => 0,
-                'bon_status'       => $bonStatus,
-                'items'            => $items,
-                'notes'            => $request->notes,
-            ]);
-
-            // Potong Saldo Kartu RFID jika ada penggunaan saldo
-            if ($rfidPaidAmount > 0 && $customer) {
-                $customer->deductCoopBalance(
-                    $rfidPaidAmount,
-                    'pos_purchase',
-                    $transactionCode,
-                    "Pembelian di Koperasi Rabbani ({$transactionCode})",
-                    $cashier
-                );
-            }
-
-            // Tandai Voucher Habit sebagai claimed jika digunakan
-            if ($voucher && $voucherAmount > 0) {
-                $voucher->update([
-                    'status'             => 'claimed',
-                    'claimed_at'         => now(),
-                    'redeemed_by'        => $cashier->id,
-                    'redemption_notes'   => "Digunakan pada transaksi {$transactionCode}",
-                    'transaction_code'   => $transactionCode,
-                    'transaction_amount' => $totalGross,
-                    'discount_amount'    => $voucherAmount,
-                ]);
-            }
-
-            // Kurangi stok produk jika item terhubung dengan database
-            foreach ($items as $item) {
-                if (!empty($item['id'])) {
-                    $prod = $productsMap->get($item['id']);
-                    if ($prod && $prod->stock >= $item['qty']) {
-                        $prod->decrement('stock', $item['qty']);
-                    }
-                }
-            }
-
-            DB::commit();
-
-            $storeInfo = $this->storeInfo();
-
-            // Siapkan payload struk thermal
-            $receipt = [
-                'transaction_code' => $transactionCode,
-                'date_time'        => Carbon::now()->locale('id')->isoFormat('D MMM YY, HH:mm'),
-                'cashier_name'     => $cashier->name,
-                'customer_name'    => $customer?->name ?: 'Pelanggan Umum',
-                'customer_nip'     => $customer instanceof CoopMember ? $customer->member_code : ($customer?->nip ?: '-'),
-                'payment_method'   => $paymentMethod,
-                'items'            => $items,
-                'total_gross'      => $totalGross,
-                'discount_name'    => $appliedDiscount?->name,
-                'discount_amount'  => $discountAmount,
-                'voucher_code'     => $voucher?->voucher_code,
-                'voucher_amount'   => $voucherAmount,
-                'payable_amount'   => $payableAfterVoucher,
-                'rfid_paid_amount' => $rfidPaidAmount,
-                'cash_paid_amount' => $cashPaidAmount,
-                'change_amount'    => $changeAmount,
-                'bon_amount'       => $bonAmount,
-                'customer_balance' => $customer ? (float) $customer->fresh()->coop_balance : null,
-                'store_name'       => $storeInfo['name'],
-                'store_address'    => $storeInfo['address'],
-                'store_phone'      => $storeInfo['phone'],
-                'receipt_footer'   => $storeInfo['receipt_footer'],
-            ];
+            $result = $checkoutService->checkout($validated, auth()->user(), $this->storeInfo());
+            $receipt = $result['receipt'];
+            $transactionCode = $receipt['transaction_code'];
 
             return redirect()->route('koperasi.pos')
                 ->with('success', "Transaksi {$transactionCode} berhasil! Struk siap dicetak.")
                 ->with('lastReceipt', $receipt);
-
+        } catch (\DomainException $e) {
+            return redirect()->back()->with('error', $e->getMessage());
         } catch (\Exception $e) {
-            DB::rollBack();
             return redirect()->back()->with('error', 'Terjadi kesalahan saat memproses transaksi: ' . $e->getMessage());
         }
     }
@@ -820,9 +620,9 @@ class PosController extends Controller
     /**
      * Backward-compatibility quick redeem method (langsung tukar voucher penuh tanpa keranjang barang).
      */
-    public function redeem(Request $request)
+    public function redeem(Request $request, PosCheckoutService $checkoutService)
     {
-        $request->validate([
+        $validated = $request->validate([
             'voucher_id'         => 'required|exists:habit_vouchers,id',
             'transaction_amount' => 'nullable|numeric|min:0',
             'paid_amount'        => 'nullable|numeric|min:0',
@@ -830,48 +630,17 @@ class PosController extends Controller
             'notes'              => 'nullable|string|max:255',
         ]);
 
-        $voucher = HabitVoucher::with('user')->findOrFail($request->voucher_id);
-
-        if ($voucher->isRedeemed()) {
-            return redirect()->back()->with('error', "Voucher {$voucher->voucher_code} sudah pernah digunakan.");
-        }
-
-        if ($voucher->isExpired()) {
-            return redirect()->back()->with('error', "Voucher {$voucher->voucher_code} sudah kedaluwarsa.");
+        try {
+            $voucher = $checkoutService->redeemVoucher($validated, auth()->user());
+        } catch (\DomainException $e) {
+            return redirect()->back()->with('error', $e->getMessage());
         }
 
         $cashier = auth()->user();
-        $voucherValue = $voucher->getRewardNumericValue();
-
-        $transactionAmount = (float) ($request->transaction_amount ?: $voucherValue);
-        $discountAmount = min($voucherValue, $transactionAmount);
-        $payableAmount = max(0, $transactionAmount - $discountAmount);
-        $paidAmount = (float) ($request->paid_amount ?: $payableAmount);
-        $changeAmount = max(0, $paidAmount - $payableAmount);
-
-        $datePrefix = Carbon::now()->format('Ymd');
-        $randomSuffix = strtoupper(Str::random(4));
-        $transactionCode = 'WRG-VCR-' . $datePrefix . '-' . $randomSuffix;
-
-        $itemsSummary = $request->items_summary ?: 'Penukaran ' . $voucher->reward_value;
-
-        $voucher->update([
-            'status'             => 'claimed',
-            'claimed_at'         => now(),
-            'redeemed_by'        => $cashier->id,
-            'redemption_notes'   => $request->notes ?: 'Penukaran Langsung Voucher di POS Koperasi',
-            'transaction_code'   => $transactionCode,
-            'transaction_amount' => $transactionAmount,
-            'discount_amount'    => $discountAmount,
-            'paid_amount'        => $paidAmount,
-            'change_amount'      => $changeAmount,
-            'items_summary'      => $itemsSummary,
-        ]);
-
         $storeInfo = $this->storeInfo();
 
         $receipt = [
-            'transaction_code' => $transactionCode,
+            'transaction_code' => $voucher->transaction_code,
             'voucher_code'     => $voucher->voucher_code,
             'date_time'        => Carbon::now()->locale('id')->isoFormat('D MMM YY, HH:mm'),
             'cashier_name'     => $cashier->name,
@@ -879,14 +648,14 @@ class PosController extends Controller
             'customer_nip'     => $voucher->user?->nip ?: '-',
             'customer_divisi'  => $voucher->user?->divisi ?: '-',
             'items'            => [
-                ['name' => $itemsSummary, 'qty' => 1, 'price' => $transactionAmount, 'subtotal' => $transactionAmount],
+                ['name' => $voucher->items_summary, 'qty' => 1, 'price' => (float) $voucher->transaction_amount, 'subtotal' => (float) $voucher->transaction_amount],
             ],
-            'total_gross'      => $transactionAmount,
-            'voucher_amount'   => $discountAmount,
-            'payable_amount'   => $payableAmount,
+            'total_gross'      => (float) $voucher->transaction_amount,
+            'voucher_amount'   => (float) $voucher->discount_amount,
+            'payable_amount'   => max(0.0, (float) $voucher->transaction_amount - (float) $voucher->discount_amount),
             'rfid_paid_amount' => 0,
-            'cash_paid_amount' => $paidAmount,
-            'change_amount'    => $changeAmount,
+            'cash_paid_amount' => (float) $voucher->paid_amount,
+            'change_amount'    => (float) $voucher->change_amount,
             'store_name'       => $storeInfo['name'],
             'store_address'    => $storeInfo['address'],
             'store_phone'      => $storeInfo['phone'],
@@ -894,80 +663,23 @@ class PosController extends Controller
         ];
 
         return redirect()->route('koperasi.pos')
-            ->with('success', "Transaksi {$transactionCode} berhasil! Voucher {$voucher->voucher_code} telah ditukarkan.")
+            ->with('success', "Transaksi {$voucher->transaction_code} berhasil! Voucher {$voucher->voucher_code} telah ditukarkan.")
             ->with('lastReceipt', $receipt);
     }
 
     /**
      * Batalkan / Void transaksi penukaran kasir.
      */
-    public function cancel(Request $request, $id)
+    public function cancel(Request $request, $id, PosCheckoutService $checkoutService)
     {
-        $trx = CoopTransaction::find($id);
-        if ($trx) {
-            DB::beginTransaction();
-            try {
-                // Kembalikan saldo RFID jika terpotong (Pegawai atau Member)
-                $rfidOwner = $trx->customer ?? $trx->member;
-                if ($trx->rfid_paid_amount > 0 && $rfidOwner) {
-                    $rfidOwner->addCoopBalance(
-                        $trx->rfid_paid_amount,
-                        'refund',
-                        $trx->transaction_code,
-                        "Pengembalian saldo (Void transaksi {$trx->transaction_code})",
-                        auth()->user()
-                    );
-                }
-
-                // Kembalikan voucher jika ada
-                if ($trx->voucher) {
-                    $trx->voucher->update([
-                        'status'           => 'active',
-                        'claimed_at'       => null,
-                        'redeemed_by'      => null,
-                        'redemption_notes' => null,
-                        'transaction_code' => null,
-                    ]);
-                }
-
-                // Kembalikan stok
-                if (is_array($trx->items)) {
-                    foreach ($trx->items as $it) {
-                        if (!empty($it['id'])) {
-                            CoopProduct::where('id', $it['id'])->increment('stock', $it['qty']);
-                        }
-                    }
-                }
-
-                $code = $trx->transaction_code;
-                $trx->delete();
-                DB::commit();
-
-                return redirect()->back()->with('success', "Transaksi {$code} berhasil dibatalkan (Void). Saldo & status voucher telah dikembalikan.");
-            } catch (\Exception $e) {
-                DB::rollBack();
-                return redirect()->back()->with('error', 'Gagal membatalkan transaksi: ' . $e->getMessage());
-            }
+        try {
+            $trx = $checkoutService->voidTransaction((int) $id, auth()->user(), $request->input('void_reason'));
+            return redirect()->back()->with('success', "Transaksi {$trx->transaction_code} berhasil dibatalkan (Void). Saldo & status voucher telah dikembalikan.");
+        } catch (\DomainException $e) {
+            return redirect()->back()->with('error', $e->getMessage());
+        } catch (\Exception $e) {
+            return redirect()->back()->with('error', 'Gagal membatalkan transaksi: ' . $e->getMessage());
         }
-
-        // Fallback untuk model HabitVoucher lama
-        $voucher = HabitVoucher::find($id);
-        if ($voucher) {
-            $voucher->update([
-                'status'             => 'active',
-                'claimed_at'         => null,
-                'redeemed_by'        => null,
-                'redemption_notes'   => null,
-                'transaction_code'   => null,
-                'transaction_amount' => 0,
-                'discount_amount'    => 0,
-                'paid_amount'        => 0,
-                'change_amount'      => 0,
-            ]);
-            return redirect()->back()->with('success', "Voucher {$voucher->voucher_code} berhasil di-void.");
-        }
-
-        return redirect()->back()->with('error', 'Data transaksi tidak ditemukan.');
     }
 
     /**
@@ -1334,6 +1046,28 @@ class PosController extends Controller
                 ];
             });
 
+        $restockLogs = CoopStockLog::with(['product', 'staff'])
+            ->where('type', 'restock')
+            ->latest()
+            ->limit(30)
+            ->get()
+            ->map(function ($log) {
+                $qtyAdded = max(0, (int) $log->difference);
+                return [
+                    'id'           => $log->id,
+                    'product_name' => $log->product?->name ?: 'Produk Dihapus',
+                    'barcode'      => $log->product?->barcode ?: '-',
+                    'unit'         => $log->product?->unit ?: 'Pcs',
+                    'staff_name'   => $log->staff?->name ?: 'Sistem',
+                    'stock_before' => $log->stock_before,
+                    'stock_after'  => $log->stock_after,
+                    'difference'   => $log->difference,
+                    'total_cost'   => $qtyAdded * (float) ($log->product?->cost_price ?? 0),
+                    'notes'        => $log->notes,
+                    'created_at'   => $log->created_at->format('d/m/Y H:i'),
+                ];
+            });
+
         $categories = CoopProduct::where('is_active', true)->distinct()->pluck('category')->sort()->values();
 
         return Inertia::render('Koperasi/POS/StockOpname', [
@@ -1350,6 +1084,7 @@ class PosController extends Controller
             'categoryBreakdown' => $categoryBreakdown,
             'products'          => $products,
             'recentLogs'        => $recentLogs,
+            'restockLogs'       => $restockLogs,
             'categories'        => $categories,
             'filters'           => [
                 'search'   => $request->search ?? '',

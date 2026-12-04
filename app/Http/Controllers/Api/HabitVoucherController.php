@@ -8,6 +8,7 @@ use App\Models\Setting;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class HabitVoucherController extends Controller
 {
@@ -83,44 +84,61 @@ class HabitVoucherController extends Controller
     }
 
     /**
-     * Klaim voucher di koperasi sekolah.
+     * Klaim voucher di koperasi sekolah (khusus petugas koperasi / admin).
      */
     public function claim(HabitVoucher $voucher)
     {
         $user = Auth::user();
 
-        if ($voucher->user_id !== $user->id && !$user->hasRole('admin') && !$user->hasRole('superadmin')) {
+        if (!$user->canAccessKoperasiPos()) {
             return response()->json([
                 'success' => false,
-                'message' => 'Anda tidak berhak mengklaim voucher ini.',
+                'message' => 'Hanya petugas koperasi atau admin yang dapat mengonfirmasi penukaran voucher.',
             ], 403);
         }
 
-        if ($voucher->isRedeemed()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Voucher ini sudah pernah ditukarkan di Koperasi Sekolah.',
-            ], 422);
-        }
+        $result = DB::transaction(function () use ($voucher, $user) {
+            $locked = HabitVoucher::where('id', $voucher->id)->lockForUpdate()->firstOrFail();
 
-        if ($voucher->isExpired()) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Masa berlaku voucher ini telah berakhir.',
-            ], 422);
-        }
+            if ($locked->isRedeemed()) {
+                return [
+                    'status'  => 422,
+                    'success' => false,
+                    'message' => 'Voucher ini sudah pernah ditukarkan di Koperasi Sekolah.',
+                ];
+            }
 
-        $voucher->update([
-            'status'           => 'claimed',
-            'claimed_at'       => now(),
-            'redemption_notes' => 'Ditukarkan di Koperasi Sekolah',
-        ]);
+            if ($locked->isExpired()) {
+                return [
+                    'status'  => 422,
+                    'success' => false,
+                    'message' => 'Masa berlaku voucher ini telah berakhir.',
+                ];
+            }
 
-        return response()->json([
-            'success' => true,
-            'message' => 'Selamat! Voucher berhasil ditandai SUDAH DITUKARKAN di Koperasi Sekolah.',
-            'data'    => $this->formatVoucher($voucher->fresh(['redeemer', 'generator']), includeDetails: true),
-        ]);
+            $locked->update([
+                'status'           => 'claimed',
+                'claimed_at'       => now(),
+                'redeemed_by'      => $user->id,
+                'redemption_notes' => 'Ditukarkan di Koperasi Sekolah',
+            ]);
+
+            return [
+                'status'  => 200,
+                'success' => true,
+                'message' => 'Selamat! Voucher berhasil ditandai SUDAH DITUKARKAN di Koperasi Sekolah.',
+                'data'    => $this->formatVoucher($locked->fresh(['redeemer', 'generator']), includeDetails: true),
+            ];
+        });
+
+        return response()->json(
+            array_filter([
+                'success' => $result['success'],
+                'message' => $result['message'],
+                'data'    => $result['data'] ?? null,
+            ], fn ($v) => $v !== null),
+            $result['status']
+        );
     }
 
     /**

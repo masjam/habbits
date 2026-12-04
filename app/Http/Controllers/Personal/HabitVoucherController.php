@@ -127,32 +127,38 @@ class HabitVoucherController extends Controller
     }
 
     /**
-     * Pegawai dapat mengklaim/mengonfirmasi voucher saat berada di koperasi sekolah.
+     * Hanya petugas koperasi / admin yang dapat menandai voucher ditukarkan.
      */
     public function claim(Request $request, HabitVoucher $voucher)
     {
         $user = Auth::user();
 
-        // Pastikan voucher milik pegawai yang bersangkutan (atau admin)
-        if ($voucher->user_id !== $user->id && !$user->hasRole('admin') && !$user->hasRole('superadmin')) {
-            abort(403, 'Anda tidak berhak mengklaim voucher ini.');
+        if (!$user->canAccessKoperasiPos()) {
+            abort(403, 'Hanya petugas koperasi atau admin yang dapat mengonfirmasi penukaran voucher.');
         }
 
-        if ($voucher->isRedeemed()) {
-            return redirect()->back()->with('warning', 'Voucher ini sudah pernah ditukarkan di Koperasi Sekolah.');
-        }
+        $result = DB::transaction(function () use ($voucher, $user) {
+            $locked = HabitVoucher::where('id', $voucher->id)->lockForUpdate()->firstOrFail();
 
-        if ($voucher->isExpired()) {
-            return redirect()->back()->with('error', 'Masa berlaku voucher ini telah berakhir.');
-        }
+            if ($locked->isRedeemed()) {
+                return ['type' => 'warning', 'message' => 'Voucher ini sudah pernah ditukarkan di Koperasi Sekolah.'];
+            }
 
-        $voucher->update([
-            'status'           => 'claimed',
-            'claimed_at'       => now(),
-            'redemption_notes' => 'Ditukarkan di Koperasi Sekolah',
-        ]);
+            if ($locked->isExpired()) {
+                return ['type' => 'error', 'message' => 'Masa berlaku voucher ini telah berakhir.'];
+            }
 
-        return redirect()->back()->with('success', 'Selamat! Voucher berhasil ditandai SUDAH DITUKARKAN di Koperasi Sekolah.');
+            $locked->update([
+                'status'           => 'claimed',
+                'claimed_at'       => now(),
+                'redeemed_by'      => $user->id,
+                'redemption_notes' => 'Ditukarkan di Koperasi Sekolah',
+            ]);
+
+            return ['type' => 'success', 'message' => 'Selamat! Voucher berhasil ditandai SUDAH DITUKARKAN di Koperasi Sekolah.'];
+        });
+
+        return redirect()->back()->with($result['type'], $result['message']);
     }
 
     /**
@@ -236,10 +242,10 @@ class HabitVoucherController extends Controller
                 ? $lockedVoucher->discount_amount
                 : $lockedVoucher->getRewardNumericValue());
 
-            if ((float) $lockedUser->coop_balance < $amount) {
+            if ((float) $lockedUser->coop_balance < $amount || (float) $lockedUser->voucher_balance < $amount) {
                 return [
                     'type' => 'error',
-                    'message' => 'Saldo Kartu RFID Anda tidak mencukupi untuk membatalkan transfer voucher (saldo sudah terpakai sebagian/seluruhnya).',
+                    'message' => 'Saldo voucher non-tunai Anda sudah terpakai sebagian/seluruhnya untuk belanja sehingga konversi tidak dapat dibatalkan.',
                 ];
             }
 

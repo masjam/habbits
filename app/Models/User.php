@@ -46,6 +46,7 @@ class User extends Authenticatable
         'late_tolerance',
         'rfid_uid',
         'coop_balance',
+        'voucher_balance',
         'coop_bon_limit',
         'fingerprint_id',
         'must_change_password',
@@ -72,6 +73,7 @@ class User extends Authenticatable
             'can_multi_login'   => 'boolean',
             'late_tolerance'    => 'integer',
             'coop_balance'      => 'float',
+            'voucher_balance'   => 'float',
             'coop_bon_limit'    => 'float',
         ];
     }
@@ -395,49 +397,81 @@ class User extends Authenticatable
     }
 
     /**
-     * Tambah saldo kartu RFID Koperasi dan catat log mutasi.
+     * Tambah saldo kartu RFID Koperasi dan catat log mutasi secara atomik.
      */
-    public function addCoopBalance(float $amount, string $type, ?string $referenceId = null, ?string $description = null, ?User $operator = null): CoopBalanceLog
+    public function addCoopBalance(float $amount, string $type, ?string $referenceId = null, ?string $description = null, ?User $operator = null, ?string $paymentMethod = null): CoopBalanceLog
     {
         $amount = abs($amount);
-        $before = (float) $this->coop_balance;
-        $after  = $before + $amount;
 
-        $this->update(['coop_balance' => $after]);
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($amount, $type, $referenceId, $description, $operator, $paymentMethod) {
+            $locked = static::where('id', $this->id)->lockForUpdate()->firstOrFail();
+            $before = (float) $locked->coop_balance;
+            $after  = $before + $amount;
+            $voucherAfter = (float) $locked->voucher_balance + ($type === 'voucher_conversion' ? $amount : 0.0);
 
-        return CoopBalanceLog::create([
-            'user_id'        => $this->id,
-            'type'           => $type,
-            'amount'         => $amount,
-            'balance_before' => $before,
-            'balance_after'  => $after,
-            'reference_id'   => $referenceId,
-            'description'    => $description,
-            'operator_id'    => $operator?->id,
-        ]);
+            $locked->update([
+                'coop_balance'    => $after,
+                'voucher_balance' => $voucherAfter,
+            ]);
+            $this->coop_balance = $after;
+            $this->voucher_balance = $voucherAfter;
+
+            return CoopBalanceLog::create([
+                'user_id'        => $locked->id,
+                'type'           => $type,
+                'payment_method' => $paymentMethod,
+                'amount'         => $amount,
+                'balance_before' => $before,
+                'balance_after'  => $after,
+                'reference_id'   => $referenceId,
+                'description'    => $description,
+                'operator_id'    => $operator?->id,
+            ]);
+        });
     }
 
     /**
-     * Kurangi saldo kartu RFID Koperasi dan catat log mutasi.
+     * Kurangi saldo kartu RFID Koperasi dan catat log mutasi secara atomik.
      */
     public function deductCoopBalance(float $amount, string $type, ?string $referenceId = null, ?string $description = null, ?User $operator = null): CoopBalanceLog
     {
         $amount = abs($amount);
-        $before = (float) $this->coop_balance;
-        $after  = max(0.0, $before - $amount);
 
-        $this->update(['coop_balance' => $after]);
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($amount, $type, $referenceId, $description, $operator) {
+            $locked = static::where('id', $this->id)->lockForUpdate()->firstOrFail();
+            $before = (float) $locked->coop_balance;
 
-        return CoopBalanceLog::create([
-            'user_id'        => $this->id,
-            'type'           => $type,
-            'amount'         => -$amount,
-            'balance_before' => $before,
-            'balance_after'  => $after,
-            'reference_id'   => $referenceId,
-            'description'    => $description,
-            'operator_id'    => $operator?->id,
-        ]);
+            if ($before < $amount) {
+                throw new \RuntimeException('Saldo Kartu RFID tidak mencukupi.');
+            }
+
+            $voucherBefore = (float) $locked->voucher_balance;
+            if ($type === 'voucher_conversion_reversal' && $voucherBefore < $amount) {
+                throw new \RuntimeException('Saldo voucher non-tunai sudah terpakai untuk belanja.');
+            }
+
+            $after = $before - $amount;
+            // Urutan pemakaian: saldo voucher/non-tunai dipakai duluan sebelum saldo top up tunai
+            $voucherAfter = max(0.0, $voucherBefore - min($voucherBefore, $amount));
+
+            $locked->update([
+                'coop_balance'    => $after,
+                'voucher_balance' => $voucherAfter,
+            ]);
+            $this->coop_balance = $after;
+            $this->voucher_balance = $voucherAfter;
+
+            return CoopBalanceLog::create([
+                'user_id'        => $locked->id,
+                'type'           => $type,
+                'amount'         => -$amount,
+                'balance_before' => $before,
+                'balance_after'  => $after,
+                'reference_id'   => $referenceId,
+                'description'    => $description,
+                'operator_id'    => $operator?->id,
+            ]);
+        });
     }
 
     /**
@@ -477,7 +511,8 @@ class User extends Authenticatable
                 'voucher_conversion',
                 $lockedVoucher->voucher_code,
                 "Konversi {$lockedVoucher->title} ({$lockedVoucher->reward_value}) ke Saldo Kartu RFID",
-                $operator
+                $operator,
+                'voucher_non_cash'
             );
 
             $this->setRawAttributes($lockedUser->getAttributes(), true);

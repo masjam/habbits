@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { Head, useForm, router } from '@inertiajs/vue3'
 import PosLayout from '@/Layouts/PosLayout.vue'
 import { IconKoperasi, IconVoucher, IconArsip } from '@/Components/Icons'
@@ -92,13 +92,16 @@ const selectedCategory = ref('Semua')
 const searchProduct = ref('')
 const allCategories = computed(() => ['Semua', ...props.categories])
 
+const isTop20Mode = computed(() => !searchProduct.value.trim() && selectedCategory.value === 'Semua')
+
 const filteredProducts = computed(() => {
-    return props.products.filter(p => {
+    const list = props.products.filter(p => {
         const matchCategory = selectedCategory.value === 'Semua' || p.category === selectedCategory.value
         const q = searchProduct.value.toLowerCase().trim()
         const matchSearch = !q || p.name.toLowerCase().includes(q) || (p.barcode && p.barcode.toLowerCase().includes(q))
         return matchCategory && matchSearch
     })
+    return isTop20Mode.value ? list.slice(0, 20) : list
 })
 
 // ─── Cart State ─────────────────────────────────────────────
@@ -165,10 +168,8 @@ const clearCart = () => {
     }
 }
 
-// ─── Customer / RFID & Voucher State ────────────────────────
-const scannerInput = ref('')
+// ─── Barcode Scanner & Voucher State ────────────────────────
 const scannerInputRef = ref(null)
-const isScanning = ref(false)
 const customer = ref(null)
 const appliedVoucher = ref(null)
 const scanNotification = ref({ type: '', message: '' })
@@ -177,60 +178,30 @@ const showScanNotice = (msg, type = 'success') => {
     scanNotification.value = { type, message: msg }
     setTimeout(() => {
         scanNotification.value = { type: '', message: '' }
-    }, 4000)
+    }, 3000)
 }
 
-// Handle Scanner: Bisa membaca barcode produk, kartu RFID presensi, atau kode voucher!
-const handleGlobalScanner = async () => {
-    const raw = scannerInput.value.trim()
+// Handle Search / USB Barcode Scanner (Enter): cocokkan barcode produk dan langsung masuk keranjang
+const handleProductSearchOrBarcode = () => {
+    const raw = searchProduct.value.trim()
     if (!raw) return
-    scannerInput.value = ''
-    isScanning.value = true
 
-    // 1. Cek apakah barcode produk
-    const productMatch = props.products.find(p => p.barcode === raw)
-    if (productMatch) {
-        addToCart(productMatch)
-        showScanNotice(`Produk "${productMatch.name}" ditambahkan ke keranjang.`)
-        isScanning.value = false
+    const exactBarcode = props.products.find(p => p.barcode && p.barcode.toLowerCase() === raw.toLowerCase())
+    if (exactBarcode) {
+        addToCart(exactBarcode)
+        showScanNotice(`"${exactBarcode.name}" ditambahkan ke keranjang.`)
+        searchProduct.value = ''
         return
     }
 
-    // 2. Cek apakah kode voucher habit (berawalan SDAM-VCR atau VCR)
-    if (raw.toUpperCase().includes('VCR') || raw.startsWith('{')) {
-        await checkVoucherCode(raw)
-        isScanning.value = false
-        return
-    }
-
-    // 3. Cek apakah kartu RFID presensi guru atau NIP
-    await lookupRfidCard(raw)
-    isScanning.value = false
-}
-
-// Lookup RFID Card / NIP Guru
-const lookupRfidCard = async (rfidOrNip) => {
-    try {
-        const res = await fetch(route('koperasi.pos.rfid-scan'), {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '',
-            },
-            body: JSON.stringify({ rfid_uid: rfidOrNip }),
-        })
-        const data = await res.json()
-        if (res.ok && data.success) {
-            customer.value = data.customer
-            playSuccessSound()
-            showScanNotice(`Kartu Presensi RFID ${data.customer.name} terdeteksi! Saldo: ${data.customer.formatted_balance}`)
-        } else {
-            // Jika bukan RFID, coba cek apakah voucher
-            await checkVoucherCode(rfidOrNip)
-        }
-    } catch (e) {
+    if (filteredProducts.value.length === 1) {
+        const single = filteredProducts.value[0]
+        addToCart(single)
+        showScanNotice(`"${single.name}" ditambahkan ke keranjang.`)
+        searchProduct.value = ''
+    } else {
         playErrorSound()
-        showScanNotice('Gagal membaca kartu RFID.', 'error')
+        showScanNotice(`Barcode "${raw}" tidak ditemukan.`, 'error')
     }
 }
 
@@ -394,9 +365,79 @@ const paymentMethod = ref('cash') // 'cash', 'rfid_card', 'voucher', 'split', 'q
 const cashReceived = ref(0)
 const checkoutNotes = ref('')
 const isProcessing = ref(false)
+const customerMode = ref('umum') // 'umum' | 'member'
+const customerSearchQuery = ref('')
+const customerSearchResults = ref([])
+const isSearchingCustomer = ref(false)
+const modalVoucherCode = ref('')
+let customerSearchTimer = null
+
+const fetchCustomerSuggestions = async (query = '') => {
+    isSearchingCustomer.value = true
+    try {
+        const res = await fetch(route('koperasi.pos.customers', { q: query }))
+        const data = await res.json()
+        customerSearchResults.value = data.customers || []
+    } catch {
+        customerSearchResults.value = []
+    } finally {
+        isSearchingCustomer.value = false
+    }
+}
+
+watch(customerSearchQuery, (val) => {
+    clearTimeout(customerSearchTimer)
+    customerSearchTimer = setTimeout(() => fetchCustomerSuggestions(val), 250)
+})
+
+const switchCustomerMode = (mode) => {
+    customerMode.value = mode
+    if (mode === 'umum') {
+        customer.value = null
+        appliedVoucher.value = null
+        if (paymentMethod.value === 'rfid_card' || paymentMethod.value === 'bon' || paymentMethod.value === 'split') {
+            paymentMethod.value = 'cash'
+        }
+    } else if (!customer.value && customerSearchResults.value.length === 0) {
+        fetchCustomerSuggestions('')
+    }
+}
+
+const selectModalCustomer = (picked) => {
+    customer.value = picked
+    customerMode.value = 'member'
+    customerSearchQuery.value = ''
+    if (appliedVoucher.value && picked.customer_type !== 'user') {
+        appliedVoucher.value = null
+    }
+    if (picked.coop_balance >= cartNetPayable.value) {
+        paymentMethod.value = 'rfid_card'
+    }
+}
+
+const applyModalVoucherCode = async () => {
+    const code = modalVoucherCode.value.trim()
+    if (!code) return
+    await checkVoucherCode(code)
+    if (appliedVoucher.value) {
+        modalVoucherCode.value = ''
+        customerMode.value = 'member'
+        if (cartNetPayable.value === 0) {
+            paymentMethod.value = 'voucher'
+        }
+    }
+}
+
+watch(cartNetPayable, (val) => {
+    if (showPaymentModal.value) {
+        cashReceived.value = val
+    }
+})
 
 const openPaymentModal = () => {
     if (cart.value.length === 0) return
+    customerMode.value = customer.value ? 'member' : 'umum'
+    modalVoucherCode.value = ''
     cashReceived.value = cartNetPayable.value
     // Default smart payment method
     if (cartNetPayable.value === 0 && voucherDiscount.value > 0) {
@@ -551,8 +592,12 @@ onUnmounted(() => {
                     <span class="ml-1 font-bold text-emerald-700">{{ formatRupiah(todayStats?.total_gross || 0) }}</span>
                 </div>
                 <div class="hidden sm:block">
-                    <span class="text-slate-500">Tunai:</span>
+                    <span class="text-slate-500">Kas Laci:</span>
                     <span class="ml-1 font-semibold text-slate-700">{{ formatRupiah(todayStats?.cash_received || 0) }}</span>
+                </div>
+                <div class="hidden sm:block">
+                    <span class="text-slate-500">Bank/QRIS:</span>
+                    <span class="ml-1 font-semibold text-indigo-700">{{ formatRupiah(todayStats?.qris_received || 0) }}</span>
                 </div>
                 <div class="hidden sm:block">
                     <span class="text-slate-500">Top Up:</span>
@@ -577,95 +622,98 @@ onUnmounted(() => {
         </div>
 
         <!-- ── Main POS Workspace: Two Column Layout ── -->
-        <div class="flex-1 flex flex-col lg:flex-row overflow-hidden bg-slate-100">
+        <div class="flex-1 flex flex-col lg:flex-row overflow-hidden min-h-0 bg-slate-100">
 
             <!-- ══════════════════════════════════════════════════════════
                  LEFT PANEL: Product Catalog & Barcode Scanner (Flex-1)
                  ══════════════════════════════════════════════════════════ -->
-            <div class="flex-1 flex flex-col min-w-0 border-r border-slate-200 bg-slate-50">
+            <div class="flex-1 flex flex-col min-w-0 min-h-0 border-r border-slate-200 bg-slate-50">
 
-                <!-- 1. Universal Scanner & Search Bar -->
-                <div class="p-3 bg-white border-b border-slate-200 flex flex-col sm:flex-row gap-2.5 items-center shadow-xs">
-                    <!-- Scanner Input (Autofocus USB RFID & Barcode Scanner) -->
+                <!-- 1. Wide Product Search & Barcode Scanner Bar -->
+                <div class="p-2.5 bg-white border-b border-slate-200 flex items-center gap-2 shadow-xs flex-shrink-0">
                     <div class="relative flex-1 w-full">
                         <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-emerald-600">
-                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" /></svg>
+                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" /></svg>
                         </div>
                         <input
                             ref="scannerInputRef"
                             type="text"
-                            v-model="scannerInput"
-                            @keydown.enter.prevent="handleGlobalScanner"
+                            v-model="searchProduct"
+                            @keydown.enter.prevent="handleProductSearchOrBarcode"
                             autocomplete="off"
-                            placeholder="Tap Kartu RFID Guru / Scan Barcode Produk / Scan Voucher (Enter)..."
-                            class="w-full pl-9 pr-20 py-2.5 bg-slate-50 hover:bg-white border border-emerald-500/50 rounded-xl text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 font-mono transition-colors"
+                            placeholder="Cari nama barang atau scan barcode produk (Enter untuk tambah ke keranjang)..."
+                            class="w-full pl-9 pr-24 py-2 bg-slate-50 hover:bg-white border border-emerald-500/50 rounded-xl text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 transition-colors"
                         />
                         <button
+                            v-if="searchProduct"
                             type="button"
-                            @click="handleGlobalScanner"
+                            @click="searchProduct = ''"
+                            class="absolute inset-y-1 right-16 px-2 text-slate-400 hover:text-slate-600 text-xs font-bold"
+                            title="Bersihkan pencarian"
+                        >
+                            ✕
+                        </button>
+                        <button
+                            type="button"
+                            @click="handleProductSearchOrBarcode"
                             class="absolute inset-y-1 right-1 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-colors shadow-xs"
                         >
                             Scan
                         </button>
                     </div>
-
-                    <!-- Search filter product catalog -->
-                    <div class="relative w-full sm:w-56">
-                        <input
-                            type="text"
-                            v-model="searchProduct"
-                            placeholder="Cari nama barang..."
-                            class="w-full px-3 py-2 bg-slate-50 hover:bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:bg-white focus:border-slate-400 transition-colors"
-                        />
-                    </div>
                 </div>
 
                 <!-- 2. Category Filter Pills -->
-                <div class="px-3 py-2 bg-white/80 border-b border-slate-200 flex items-center gap-1.5 overflow-x-auto scrollbar-none">
-                    <button
-                        v-for="cat in allCategories"
-                        :key="cat"
-                        type="button"
-                        @click="selectedCategory = cat"
-                        class="px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap"
-                        :class="selectedCategory === cat ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/20' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'"
-                    >
-                        {{ cat }}
-                    </button>
+                <div class="px-3 py-1.5 bg-white/80 border-b border-slate-200 flex items-center justify-between gap-2 overflow-x-auto scrollbar-none flex-shrink-0">
+                    <div class="flex items-center gap-1.5">
+                        <button
+                            v-for="cat in allCategories"
+                            :key="cat"
+                            type="button"
+                            @click="selectedCategory = cat"
+                            class="px-3 py-1 rounded-lg text-xs font-bold transition-colors whitespace-nowrap"
+                            :class="selectedCategory === cat ? 'bg-emerald-600 text-white shadow-sm shadow-emerald-600/20' : 'bg-slate-100 text-slate-600 hover:bg-slate-200 hover:text-slate-900'"
+                        >
+                            {{ cat }}
+                        </button>
+                    </div>
+                    <span v-if="isTop20Mode && products.length > 20" class="text-[10px] text-slate-400 whitespace-nowrap hidden xl:inline">
+                        20 terlaris (cari untuk semua {{ products.length }} barang)
+                    </span>
                 </div>
 
-                <!-- 3. Product Grid (Waroong Catalog) -->
-                <div class="flex-1 p-3 overflow-y-auto">
-                    <div v-if="filteredProducts.length > 0" class="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2.5">
+                <!-- 3. Product Grid (Compact Cards) -->
+                <div class="flex-1 min-h-0 p-2.5 overflow-y-auto">
+                    <div v-if="filteredProducts.length > 0" class="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 xl:grid-cols-5 gap-2">
                         <div
                             v-for="product in filteredProducts"
                             :key="product.id"
                             @click="addToCart(product)"
-                            class="group relative bg-white hover:bg-emerald-50/20 border border-slate-200 hover:border-emerald-400/80 rounded-xl p-3 flex flex-col justify-between cursor-pointer transition-colors duration-150 active:scale-95 shadow-xs hover:shadow-sm"
+                            class="group relative bg-white hover:bg-emerald-50/20 border border-slate-200 hover:border-emerald-400/80 rounded-lg p-2 flex flex-col justify-between cursor-pointer transition-colors duration-150 active:scale-95 shadow-xs hover:shadow-sm"
                             :class="{'opacity-50 pointer-events-none': product.stock <= 0}"
                         >
                             <div>
-                                <div class="flex items-start justify-between gap-1 mb-1.5">
-                                    <span class="text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-100 text-slate-600">
+                                <div class="flex items-center justify-between gap-1 mb-1">
+                                    <span class="text-[9px] font-bold uppercase tracking-wider px-1 py-0.5 rounded bg-slate-100 text-slate-500 truncate max-w-[60%]">
                                         {{ product.category }}
                                     </span>
                                     <span
-                                        class="text-[9px] font-bold px-1.5 py-0.5 rounded"
-                                        :class="product.stock > 10 ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/60' : (product.stock > 0 ? 'bg-amber-50 text-amber-700 border border-amber-200/60' : 'bg-rose-50 text-rose-700 border border-rose-200/60')"
+                                        class="text-[9px] font-bold px-1 py-0.5 rounded whitespace-nowrap"
+                                        :class="product.stock > 10 ? 'bg-emerald-50 text-emerald-700' : (product.stock > 0 ? 'bg-amber-50 text-amber-700' : 'bg-rose-50 text-rose-700')"
                                     >
-                                        {{ product.stock > 0 ? `Stok ${product.stock}` : 'Habis' }}
+                                        {{ product.stock > 0 ? `${product.stock}` : 'Habis' }}
                                     </span>
                                 </div>
-                                <h4 class="text-xs font-bold text-slate-800 group-hover:text-emerald-700 line-clamp-2 leading-tight">
+                                <h4 class="text-[11px] font-bold text-slate-800 group-hover:text-emerald-700 line-clamp-2 leading-snug">
                                     {{ product.name }}
                                 </h4>
                             </div>
 
-                            <div class="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between">
-                                <span class="text-xs font-black text-emerald-600">
+                            <div class="mt-1.5 pt-1.5 border-t border-slate-100 flex items-center justify-between">
+                                <span class="text-[11px] font-black text-emerald-600">
                                     {{ formatRupiah(product.price) }}
                                 </span>
-                                <span class="w-6 h-6 rounded-lg bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white flex items-center justify-center text-xs font-bold transition-colors">
+                                <span class="w-5 h-5 rounded bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white flex items-center justify-center text-xs font-bold transition-colors">
                                     +
                                 </span>
                             </div>
@@ -683,89 +731,10 @@ onUnmounted(() => {
             <!-- ══════════════════════════════════════════════════════════
                  RIGHT PANEL: POS Shopping Cart & Register (w-full lg:w-96)
                  ══════════════════════════════════════════════════════════ -->
-            <div class="w-full lg:w-96 flex flex-col bg-white border-l border-slate-200 h-full flex-shrink-0 shadow-sm">
+            <div class="w-full lg:w-96 flex flex-col bg-white border-l border-slate-200 h-full min-h-0 overflow-hidden flex-shrink-0 shadow-sm">
 
-                <!-- 1. Customer & RFID Card / Voucher Bar -->
-                <div class="p-3 bg-slate-50/80 border-b border-slate-200 space-y-2">
-
-                    <!-- Customer (Guru/Pegawai) Badge -->
-                    <div v-if="customer" class="p-2.5 rounded-xl bg-gradient-to-r from-emerald-50 to-teal-50 border border-emerald-200 text-slate-800 relative shadow-xs">
-                        <button
-                            type="button"
-                            @click="removeCustomer"
-                            class="absolute top-2 right-2 text-slate-400 hover:text-rose-500 p-0.5"
-                            title="Hapus Pelanggan"
-                        >
-                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
-                        </button>
-
-                        <div class="flex items-center gap-2.5">
-                            <div class="w-9 h-9 rounded-lg bg-emerald-600 text-white font-black text-xs flex items-center justify-center flex-shrink-0 shadow-xs">
-                                {{ customer.name.charAt(0) }}
-                            </div>
-                            <div class="min-w-0 pr-4">
-                                <div class="text-xs font-bold text-slate-900 truncate">{{ customer.name }}</div>
-                                <div class="text-[10px] text-slate-500">NIP: {{ customer.nip }} • {{ customer.divisi }}</div>
-                            </div>
-                        </div>
-
-                        <!-- Saldo Kartu RFID Guru -->
-                        <div class="mt-2 pt-2 border-t border-emerald-200/80 flex items-center justify-between text-xs">
-                            <span class="text-[10px] font-bold uppercase text-emerald-800 flex items-center gap-1">
-                                <svg class="w-3 h-3 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" /></svg>
-                                Saldo Kartu RFID:
-                            </span>
-                            <span class="font-black text-emerald-700 text-sm tracking-tight">{{ customer.formatted_balance }}</span>
-                        </div>
-                    </div>
-
-                    <!-- Scan / Input Prompt if no customer -->
-                    <div v-else class="flex items-center justify-between p-2 rounded-xl bg-white border border-dashed border-slate-300 text-xs text-slate-600">
-                        <div class="flex items-center gap-1.5">
-                            <svg class="w-4 h-4 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h18M7 15h1m4 0h1m-7 4h12a3 3 0 003-3V8a3 3 0 00-3-3H6a3 3 0 00-3 3v8a3 3 0 003 3z" /></svg>
-                            <span class="font-medium">Pelanggan Umum (Tanpa Kartu)</span>
-                        </div>
-                        <span class="text-[10px] text-slate-400">Tap RFID untuk guru</span>
-                    </div>
-
-                    <!-- Applied Habit Voucher Badge -->
-                    <div v-if="appliedVoucher" class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs space-y-1.5 relative shadow-xs">
-                        <button
-                            type="button"
-                            @click="removeVoucher"
-                            class="absolute top-2 right-2 text-slate-400 hover:text-rose-500 p-0.5"
-                            title="Hapus Voucher"
-                        >
-                            <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
-                        </button>
-
-                        <div class="flex items-center gap-1.5 text-amber-800 font-bold">
-                            <IconVoucher class="w-4 h-4 text-amber-600" />
-                            <span>Voucher Apresiasi Habit</span>
-                        </div>
-                        <div class="flex justify-between items-center">
-                            <span class="font-mono text-[11px] font-bold text-slate-700">{{ appliedVoucher.code }}</span>
-                            <span class="font-black text-amber-700">{{ appliedVoucher.formatted_value }}</span>
-                        </div>
-
-                        <!-- Option to transfer voucher into RFID card balance -->
-                        <div class="pt-1.5 border-t border-amber-200 flex gap-1">
-                            <button
-                                type="button"
-                                @click="convertVoucherToCardBalance"
-                                :disabled="isConvertingVoucher"
-                                class="w-full py-1 px-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[10px] transition-colors flex items-center justify-center gap-1 shadow-xs"
-                            >
-                                <svg class="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" /></svg>
-                                <span>{{ isConvertingVoucher ? 'Mentransfer...' : 'Masukkan ke Saldo Kartu RFID' }}</span>
-                            </button>
-                        </div>
-                    </div>
-
-                </div>
-
-                <!-- 2. Cart Items Table -->
-                <div class="flex-1 p-3 overflow-y-auto">
+                <!-- 1. Cart Items Table -->
+                <div class="flex-1 min-h-0 p-3 overflow-y-auto">
                     <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-200 text-xs">
                         <span class="font-bold text-slate-700">Keranjang Belanja ({{ cart.length }})</span>
                         <button
@@ -820,7 +789,7 @@ onUnmounted(() => {
                 </div>
 
                 <!-- 3. Cart Checkout Summary & Action -->
-                <div class="p-3.5 bg-slate-50 border-t border-slate-200 space-y-2.5">
+                <div class="flex-shrink-0 p-3 bg-slate-50 border-t border-slate-200 space-y-2">
                     <div class="space-y-1 text-xs">
                         <div class="flex justify-between text-slate-600">
                             <span>Subtotal Belanja:</span>
@@ -888,6 +857,103 @@ onUnmounted(() => {
                     <button type="button" @click="showPaymentModal = false" class="text-slate-400 hover:text-slate-600 p-1">
                         <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
                     </button>
+                </div>
+
+                <!-- Pilihan Pelanggan (Umum / Member) & Voucher saat Checkout -->
+                <div class="space-y-3 p-3.5 rounded-xl bg-slate-50 border border-slate-200">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-bold text-slate-600 uppercase tracking-wider">Pelanggan</span>
+                        <div class="inline-flex rounded-lg bg-white border border-slate-200 p-0.5 text-xs">
+                            <button
+                                type="button"
+                                @click="switchCustomerMode('umum')"
+                                class="px-3 py-1 rounded-md font-bold transition-colors"
+                                :class="customerMode === 'umum' ? 'bg-slate-900 text-white' : 'text-slate-600 hover:bg-slate-100'"
+                            >
+                                Umum
+                            </button>
+                            <button
+                                type="button"
+                                @click="switchCustomerMode('member')"
+                                class="px-3 py-1 rounded-md font-bold transition-colors"
+                                :class="customerMode === 'member' ? 'bg-emerald-600 text-white' : 'text-slate-600 hover:bg-slate-100'"
+                            >
+                                Member / Pegawai
+                            </button>
+                        </div>
+                    </div>
+
+                    <div v-if="customerMode === 'member'" class="space-y-2">
+                        <div v-if="customer" class="flex items-center justify-between p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-xs">
+                            <div>
+                                <div class="font-bold text-slate-900">{{ customer.name }}</div>
+                                <div class="text-[11px] text-slate-500">{{ customer.nip }} · {{ customer.divisi }} · Saldo: <strong class="text-emerald-700">{{ customer.formatted_balance }}</strong></div>
+                            </div>
+                            <button type="button" @click="removeCustomer" class="text-[11px] font-bold text-rose-600 hover:underline">Ganti</button>
+                        </div>
+                        <div v-else class="space-y-1.5">
+                            <input
+                                v-model="customerSearchQuery"
+                                type="text"
+                                placeholder="Cari nama pegawai / member / NIP / tap RFID..."
+                                class="w-full px-3 py-2 bg-white border border-slate-300 rounded-lg text-xs focus:outline-none focus:border-emerald-500"
+                            />
+                            <div v-if="isSearchingCustomer" class="text-[11px] text-slate-400 px-1">Mencari pelanggan...</div>
+                            <div v-else-if="customerSearchResults.length" class="max-h-32 overflow-y-auto divide-y divide-slate-100 bg-white border border-slate-200 rounded-lg">
+                                <button
+                                    v-for="c in customerSearchResults"
+                                    :key="`${c.customer_type}-${c.id}`"
+                                    type="button"
+                                    @click="selectModalCustomer(c)"
+                                    class="w-full text-left px-3 py-1.5 hover:bg-emerald-50 text-xs flex items-center justify-between"
+                                >
+                                    <span><strong>{{ c.name }}</strong> <span class="text-slate-400">({{ c.divisi }})</span></span>
+                                    <span class="font-mono text-[11px] text-emerald-700 font-bold">{{ c.formatted_balance }}</span>
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- Voucher Habit di dalam Modal Checkout -->
+                        <div class="pt-2 border-t border-slate-200/80 space-y-1.5">
+                            <div class="flex items-center justify-between text-[11px] font-bold text-amber-800">
+                                <span>Voucher Habit</span>
+                                <button v-if="appliedVoucher" type="button" @click="removeVoucher" class="text-rose-600 hover:underline">Hapus Voucher</button>
+                            </div>
+                            <div v-if="appliedVoucher" class="p-2 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-between text-xs">
+                                <span class="font-mono font-bold text-slate-800">{{ appliedVoucher.code }}</span>
+                                <span class="font-black text-amber-700">{{ appliedVoucher.formatted_value }}</span>
+                            </div>
+                            <template v-else>
+                                <div v-if="customer?.active_vouchers?.length" class="flex flex-wrap gap-1.5">
+                                    <button
+                                        v-for="v in customer.active_vouchers"
+                                        :key="v.id"
+                                        type="button"
+                                        @click="checkVoucherCode(v.code)"
+                                        class="px-2.5 py-1 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-[11px] font-bold border border-amber-300"
+                                    >
+                                        Pakai {{ v.code }} ({{ v.reward_value }})
+                                    </button>
+                                </div>
+                                <div class="flex gap-1.5">
+                                    <input
+                                        v-model="modalVoucherCode"
+                                        type="text"
+                                        placeholder="Atau ketik kode voucher (SDAM-VCR-...)"
+                                        @keyup.enter="applyModalVoucherCode"
+                                        class="flex-1 px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-mono"
+                                    />
+                                    <button
+                                        type="button"
+                                        @click="applyModalVoucherCode"
+                                        class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold"
+                                    >
+                                        Pakai
+                                    </button>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Metode Pembayaran Selector -->

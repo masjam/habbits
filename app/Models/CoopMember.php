@@ -50,34 +50,42 @@ class CoopMember extends Model
     }
 
     /**
-     * Tambah saldo kartu/deposit member dan catat mutasi.
+     * Tambah saldo kartu/deposit member dan catat mutasi secara atomik.
      */
     public function addCoopBalance(
         float $amount,
         string $type,
         ?string $referenceId = null,
         ?string $description = null,
-        ?User $operator = null
+        ?User $operator = null,
+        ?string $paymentMethod = null
     ): CoopBalanceLog {
-        $before = (float) $this->coop_balance;
-        $after = $before + $amount;
+        $amount = abs($amount);
 
-        $this->update(['coop_balance' => $after]);
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($amount, $type, $referenceId, $description, $operator, $paymentMethod) {
+            $locked = static::where('id', $this->id)->lockForUpdate()->firstOrFail();
+            $before = (float) $locked->coop_balance;
+            $after = $before + $amount;
 
-        return CoopBalanceLog::create([
-            'member_id'      => $this->id,
-            'type'           => $type,
-            'amount'         => $amount,
-            'balance_before' => $before,
-            'balance_after'  => $after,
-            'reference_id'   => $referenceId,
-            'description'    => $description,
-            'operator_id'    => $operator?->id,
-        ]);
+            $locked->update(['coop_balance' => $after]);
+            $this->coop_balance = $after;
+
+            return CoopBalanceLog::create([
+                'member_id'      => $locked->id,
+                'type'           => $type,
+                'payment_method' => $paymentMethod,
+                'amount'         => $amount,
+                'balance_before' => $before,
+                'balance_after'  => $after,
+                'reference_id'   => $referenceId,
+                'description'    => $description,
+                'operator_id'    => $operator?->id,
+            ]);
+        });
     }
 
     /**
-     * Potong saldo kartu/deposit member dan catat mutasi.
+     * Potong saldo kartu/deposit member dan catat mutasi secara atomik.
      */
     public function deductCoopBalance(
         float $amount,
@@ -86,20 +94,30 @@ class CoopMember extends Model
         ?string $description = null,
         ?User $operator = null
     ): CoopBalanceLog {
-        $before = (float) $this->coop_balance;
-        $after = max(0, $before - $amount);
+        $amount = abs($amount);
 
-        $this->update(['coop_balance' => $after]);
+        return \Illuminate\Support\Facades\DB::transaction(function () use ($amount, $type, $referenceId, $description, $operator) {
+            $locked = static::where('id', $this->id)->lockForUpdate()->firstOrFail();
+            $before = (float) $locked->coop_balance;
 
-        return CoopBalanceLog::create([
-            'member_id'      => $this->id,
-            'type'           => $type,
-            'amount'         => -$amount,
-            'balance_before' => $before,
-            'balance_after'  => $after,
-            'reference_id'   => $referenceId,
-            'description'    => $description,
-            'operator_id'    => $operator?->id,
-        ]);
+            if ($before < $amount) {
+                throw new \RuntimeException('Saldo deposit member tidak mencukupi.');
+            }
+
+            $after = $before - $amount;
+            $locked->update(['coop_balance' => $after]);
+            $this->coop_balance = $after;
+
+            return CoopBalanceLog::create([
+                'member_id'      => $locked->id,
+                'type'           => $type,
+                'amount'         => -$amount,
+                'balance_before' => $before,
+                'balance_after'  => $after,
+                'reference_id'   => $referenceId,
+                'description'    => $description,
+                'operator_id'    => $operator?->id,
+            ]);
+        });
     }
 }

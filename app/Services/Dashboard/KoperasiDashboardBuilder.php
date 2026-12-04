@@ -17,14 +17,15 @@ class KoperasiDashboardBuilder extends AbstractDashboardBuilder
     public function build(User $user, DashboardContext $ctx): array
     {
         $todayStats = CoopTransaction::whereDate('created_at', $ctx->todayStr)
-            ->selectRaw('
+            ->selectRaw("
                 COUNT(*) as tx_count,
                 COALESCE(SUM(total_amount), 0) as total_sales,
-                COALESCE(SUM(cash_paid_amount), 0) as cash_total,
+                COALESCE(SUM(CASE WHEN payment_method != 'qris' THEN CASE WHEN cash_paid_amount - change_amount > 0 THEN cash_paid_amount - change_amount ELSE 0 END ELSE 0 END), 0) as cash_total,
+                COALESCE(SUM(CASE WHEN payment_method = 'qris' THEN CASE WHEN cash_paid_amount - change_amount > 0 THEN cash_paid_amount - change_amount ELSE 0 END ELSE 0 END), 0) as qris_total,
                 COALESCE(SUM(rfid_paid_amount), 0) as rfid_total,
                 COALESCE(SUM(voucher_amount), 0) as voucher_total,
                 COALESCE(SUM(bon_amount), 0) as bon_total
-            ')
+            ")
             ->first();
 
         $yesterdaySales = (float) CoopTransaction::whereDate('created_at', $ctx->yesterdayStr)->sum('total_amount');
@@ -59,6 +60,7 @@ class KoperasiDashboardBuilder extends AbstractDashboardBuilder
                 'outstanding_bon' => $outstandingBon,
                 'payment_mix' => [
                     'cash' => (float) ($todayStats->cash_total ?? 0),
+                    'qris' => (float) ($todayStats->qris_total ?? 0),
                     'rfid' => (float) ($todayStats->rfid_total ?? 0),
                     'voucher' => (float) ($todayStats->voucher_total ?? 0),
                     'bon' => (float) ($todayStats->bon_total ?? 0),

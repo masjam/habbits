@@ -8,9 +8,11 @@ use App\Models\CoopBonPayment;
 use App\Models\CoopMember;
 use App\Models\CoopTransaction;
 use App\Models\User;
+use App\Services\Koperasi\BonService;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 
@@ -170,17 +172,22 @@ class MemberBonController extends Controller
     public function topupMember(Request $request, CoopMember $member)
     {
         $validated = $request->validate([
-            'amount' => 'required|numeric|min:1000',
-            'notes'  => 'nullable|string|max:255',
+            'amount'         => 'required|numeric|min:1000',
+            'payment_method' => 'nullable|in:cash,transfer',
+            'notes'          => 'nullable|string|max:255',
         ]);
 
         $amount = (float) $validated['amount'];
+        $paymentMethod = $validated['payment_method'] ?? 'cash';
+        $referenceId = 'TOPUP-' . now()->format('YmdHis') . '-' . strtoupper(Str::random(4));
+
         $member->addCoopBalance(
             $amount,
             'topup',
-            'TOPUP-' . now()->format('YmdHis'),
+            $referenceId,
             $validated['notes'] ?: "Topup saldo member {$member->name}",
-            auth()->user()
+            auth()->user(),
+            $paymentMethod
         );
 
         return redirect()->back()->with('success', "Topup Rp " . number_format($amount, 0, ',', '.') . " untuk {$member->name} berhasil.");
@@ -192,17 +199,22 @@ class MemberBonController extends Controller
     public function topupUser(Request $request, User $user)
     {
         $validated = $request->validate([
-            'amount' => 'required|numeric|min:1000',
-            'notes'  => 'nullable|string|max:255',
+            'amount'         => 'required|numeric|min:1000',
+            'payment_method' => 'nullable|in:cash,transfer',
+            'notes'          => 'nullable|string|max:255',
         ]);
 
         $amount = (float) $validated['amount'];
+        $paymentMethod = $validated['payment_method'] ?? 'cash';
+        $referenceId = 'TOPUP-' . now()->format('YmdHis') . '-' . strtoupper(Str::random(4));
+
         $user->addCoopBalance(
             $amount,
             'topup',
-            'TOPUP-' . now()->format('YmdHis'),
-            $validated['notes'] ?: "Topup saldo RFID pegawai {$user->name}",
-            auth()->user()
+            $referenceId,
+            ($validated['notes'] ?? null) ?: "Topup saldo RFID pegawai {$user->name}",
+            auth()->user(),
+            $paymentMethod
         );
 
         return redirect()->back()->with('success', "Topup Rp " . number_format($amount, 0, ',', '.') . " untuk {$user->name} berhasil.");
@@ -351,7 +363,7 @@ class MemberBonController extends Controller
     /**
      * Bayar / Cicil satu transaksi BON.
      */
-    public function payBon(Request $request, CoopTransaction $transaction)
+    public function payBon(Request $request, CoopTransaction $transaction, BonService $bonService)
     {
         $validated = $request->validate([
             'amount'         => 'required|numeric|min:1',
@@ -359,55 +371,12 @@ class MemberBonController extends Controller
             'notes'          => 'nullable|string|max:255',
         ]);
 
-        if (!in_array($transaction->bon_status, ['unpaid', 'partial'], true)) {
-            return redirect()->back()->with('error', 'Transaksi BON ini sudah lunas.');
-        }
-
-        $remaining = max(0, (float) $transaction->bon_amount - (float) $transaction->bon_paid_amount);
-        $payAmount = min((float) $validated['amount'], $remaining);
-        $cashier = auth()->user();
-
-        DB::beginTransaction();
         try {
-            if ($validated['payment_method'] === 'rfid_card') {
-                $owner = $transaction->customer ?? $transaction->member;
-                if (!$owner || (float) $owner->coop_balance < $payAmount) {
-                    DB::rollBack();
-                    return redirect()->back()->with('error', 'Saldo Kartu RFID pelanggan tidak mencukupi untuk pelunasan BON.');
-                }
-
-                $owner->deductCoopBalance(
-                    $payAmount,
-                    'bon_payment',
-                    $transaction->transaction_code,
-                    "Pelunasan BON {$transaction->transaction_code}",
-                    $cashier
-                );
-            }
-
-            CoopBonPayment::create([
-                'transaction_id' => $transaction->id,
-                'user_id'        => $transaction->user_id,
-                'member_id'      => $transaction->member_id,
-                'amount'         => $payAmount,
-                'payment_method' => $validated['payment_method'],
-                'notes'          => $validated['notes'] ?: 'Pembayaran BON Koperasi',
-                'operator_id'    => $cashier->id,
-                'paid_at'        => now(),
-            ]);
-
-            $newPaid = (float) $transaction->bon_paid_amount + $payAmount;
-            $newStatus = $newPaid >= (float) $transaction->bon_amount ? 'paid' : 'partial';
-
-            $transaction->update([
-                'bon_paid_amount' => $newPaid,
-                'bon_status'      => $newStatus,
-            ]);
-
-            DB::commit();
-            return redirect()->back()->with('success', "Pembayaran BON {$transaction->transaction_code} sebesar Rp " . number_format($payAmount, 0, ',', '.') . " berhasil dicatat.");
+            $result = $bonService->payBon($transaction, $validated, auth()->user());
+            return redirect()->back()->with('success', "Pembayaran BON {$transaction->transaction_code} sebesar Rp " . number_format($result['pay_amount'], 0, ',', '.') . " berhasil dicatat.");
+        } catch (\DomainException $e) {
+            return redirect()->back()->with('error', $e->getMessage());
         } catch (\Exception $e) {
-            DB::rollBack();
             return redirect()->back()->with('error', 'Gagal memproses pembayaran BON: ' . $e->getMessage());
         }
     }
@@ -415,7 +384,7 @@ class MemberBonController extends Controller
     /**
      * Lunasi seluruh BON aktif milik satu Pegawai atau Member sekaligus.
      */
-    public function payBulkBon(Request $request)
+    public function payBulkBon(Request $request, BonService $bonService)
     {
         $validated = $request->validate([
             'customer_type'  => 'required|in:user,member',
@@ -424,49 +393,12 @@ class MemberBonController extends Controller
             'notes'          => 'nullable|string|max:255',
         ]);
 
-        $column = $validated['customer_type'] === 'member' ? 'member_id' : 'user_id';
-        $unpaidList = CoopTransaction::where($column, $validated['customer_id'])
-            ->whereIn('bon_status', ['unpaid', 'partial'])
-            ->get();
-
-        if ($unpaidList->isEmpty()) {
-            return redirect()->back()->with('error', 'Tidak ada BON aktif untuk pelanggan tersebut.');
-        }
-
-        $cashier = auth()->user();
-        $totalSettled = 0;
-
-        DB::beginTransaction();
         try {
-            foreach ($unpaidList as $trx) {
-                $remaining = max(0, (float) $trx->bon_amount - (float) $trx->bon_paid_amount);
-                if ($remaining <= 0) {
-                    continue;
-                }
-
-                CoopBonPayment::create([
-                    'transaction_id' => $trx->id,
-                    'user_id'        => $trx->user_id,
-                    'member_id'      => $trx->member_id,
-                    'amount'         => $remaining,
-                    'payment_method' => $validated['payment_method'],
-                    'notes'          => $validated['notes'] ?: 'Pelunasan Sekaligus BON Koperasi',
-                    'operator_id'    => $cashier->id,
-                    'paid_at'        => now(),
-                ]);
-
-                $trx->update([
-                    'bon_paid_amount' => $trx->bon_amount,
-                    'bon_status'      => 'paid',
-                ]);
-
-                $totalSettled += $remaining;
-            }
-
-            DB::commit();
+            $totalSettled = $bonService->payBulkBon($validated, auth()->user());
             return redirect()->back()->with('success', "Seluruh BON berhasil dilunasi! Total: Rp " . number_format($totalSettled, 0, ',', '.'));
+        } catch (\DomainException $e) {
+            return redirect()->back()->with('error', $e->getMessage());
         } catch (\Exception $e) {
-            DB::rollBack();
             return redirect()->back()->with('error', 'Gagal melunasi BON: ' . $e->getMessage());
         }
     }

@@ -355,6 +355,7 @@ Route::middleware('auth')->group(function () {
         Route::get('/pos', [\App\Http\Controllers\Koperasi\PosController::class, 'index'])->name('pos');
         Route::post('/pos/check', [\App\Http\Controllers\Koperasi\PosController::class, 'checkVoucher'])->name('pos.check');
         Route::post('/pos/rfid-scan', [\App\Http\Controllers\Koperasi\PosController::class, 'scanRfid'])->name('pos.rfid-scan');
+        Route::get('/pos/customers', [\App\Http\Controllers\Koperasi\PosController::class, 'searchCustomers'])->name('pos.customers');
         Route::post('/pos/convert-voucher', [\App\Http\Controllers\Koperasi\PosController::class, 'convertVoucherToRfid'])->name('pos.convert-voucher');
         Route::post('/pos/checkout', [\App\Http\Controllers\Koperasi\PosController::class, 'checkout'])->name('pos.checkout');
         Route::post('/pos/redeem', [\App\Http\Controllers\Koperasi\PosController::class, 'redeem'])->name('pos.redeem');
@@ -370,9 +371,13 @@ Route::middleware('auth')->group(function () {
         Route::post('/bon/{transaction}/pay', [\App\Http\Controllers\Koperasi\MemberBonController::class, 'payBon'])->name('bon.pay');
         Route::post('/bon/pay-bulk', [\App\Http\Controllers\Koperasi\MemberBonController::class, 'payBulkBon'])->name('bon.pay-bulk');
         Route::get('/reports', [\App\Http\Controllers\Koperasi\ReportController::class, 'index'])->name('reports');
+        Route::post('/reports/expenses', [\App\Http\Controllers\Koperasi\ReportController::class, 'storeExpense'])->name('reports.expenses.store');
+        Route::post('/reports/close-cashier', [\App\Http\Controllers\Koperasi\ReportController::class, 'closeCashier'])->name('reports.close-cashier');
         Route::get('/reports/export/profit-loss', [\App\Http\Controllers\Koperasi\ReportController::class, 'exportProfitLoss'])->name('reports.export.profit-loss');
         Route::get('/reports/export/stock-history', [\App\Http\Controllers\Koperasi\ReportController::class, 'exportStockHistory'])->name('reports.export.stock-history');
         Route::get('/reports/export/member-transactions', [\App\Http\Controllers\Koperasi\ReportController::class, 'exportMemberTransactions'])->name('reports.export.member-transactions');
+        Route::get('/reports/export/cash-flow', [\App\Http\Controllers\Koperasi\ReportController::class, 'exportCashFlow'])->name('reports.export.cash-flow');
+        Route::get('/reports/export/deposit-debt', [\App\Http\Controllers\Koperasi\ReportController::class, 'exportDepositDebt'])->name('reports.export.deposit-debt');
         Route::get('/settings', [\App\Http\Controllers\Koperasi\PosController::class, 'settings'])->name('settings');
         Route::post('/settings', [\App\Http\Controllers\Koperasi\PosController::class, 'updateSettings'])->name('settings.update');
         Route::get('/discounts', [\App\Http\Controllers\Koperasi\DiscountController::class, 'index'])->name('discounts');

@@ -85,6 +85,7 @@ const submitMember = () => {
 const topupTarget = ref(null)
 const topupForm = useForm({
     amount: 50000,
+    payment_method: 'cash',
     notes: '',
 })
 
@@ -92,6 +93,7 @@ const openTopupModal = (m) => {
     topupTarget.value = m
     topupForm.reset()
     topupForm.amount = 50000
+    topupForm.payment_method = 'cash'
 }
 
 const submitTopup = () => {
@@ -346,6 +348,13 @@ const submitBonLimit = () => {
                     <div>
                         <label class="block font-bold text-slate-600 mb-1">Nominal Topup (Rp) *</label>
                         <input v-model.number="topupForm.amount" type="number" min="1000" step="1000" required class="w-full px-3 py-2 rounded-xl border border-slate-200 font-mono text-base font-bold" />
+                    </div>
+                    <div>
+                        <label class="block font-bold text-slate-600 mb-1">Metode Pembayaran *</label>
+                        <select v-model="topupForm.payment_method" class="w-full px-3 py-2 rounded-xl border border-slate-200">
+                            <option value="cash">Tunai (Kas Laci)</option>
+                            <option value="transfer">Transfer Bank</option>
+                        </select>
                     </div>
                     <div>
                         <label class="block font-bold text-slate-600 mb-1">Catatan</label>

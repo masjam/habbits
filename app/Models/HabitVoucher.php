@@ -22,6 +22,7 @@ class HabitVoucher extends Model
         'description',
         'reward_title',
         'reward_value',
+        'nominal_amount',
         'target_percentage',
         'achieved_percentage',
         'total_score',
@@ -37,6 +38,7 @@ class HabitVoucher extends Model
         'transaction_code',
         'transaction_amount',
         'discount_amount',
+        'used_amount',
         'paid_amount',
         'change_amount',
         'items_summary',
@@ -51,7 +53,9 @@ class HabitVoucher extends Model
         'total_score'         => 'integer',
         'max_possible_score'  => 'integer',
         'transaction_amount'  => 'float',
+        'nominal_amount'      => 'float',
         'discount_amount'     => 'float',
+        'used_amount'         => 'float',
         'paid_amount'         => 'float',
         'change_amount'       => 'float',
     ];
@@ -110,8 +114,8 @@ class HabitVoucher extends Model
      */
     public function getRewardNumericValue(): float
     {
-        if (!empty($this->discount_amount) && $this->discount_amount > 0) {
-            return (float) $this->discount_amount;
+        if (!empty($this->nominal_amount) && $this->nominal_amount > 0) {
+            return (float) $this->nominal_amount;
         }
 
         $text = $this->reward_value ?: '';
@@ -120,6 +124,10 @@ class HabitVoucher extends Model
             if (is_numeric($clean) && (float) $clean > 0) {
                 return (float) $clean;
             }
+        }
+
+        if (!empty($this->discount_amount) && $this->discount_amount > 0) {
+            return (float) $this->discount_amount;
         }
 
         return 50000.0; // Default nominal voucher koperasi
@@ -140,31 +148,41 @@ class HabitVoucher extends Model
     /**
      * Ambil target habit efektif untuk pegawai berdasarkan pengaturan yang dibuat oleh Admin.
      */
-    public static function getEffectiveTargetForUser(User $user): float
+    public static function getEffectiveTargetForUser(User $user, ?float $globalTarget = null, ?array $divisionTargets = null): float
     {
-        // 1. Target global dari pengaturan admin (Setting 'monthly_target_score', default 80.0)
-        $settingTarget = Setting::get('monthly_target_score');
-        $target = $settingTarget !== null ? (float) $settingTarget : 80.0;
+        if ($globalTarget === null) {
+            $settingTarget = Setting::get('monthly_target_score');
+            $globalTarget = $settingTarget !== null ? (float) $settingTarget : 80.0;
+        }
 
-        // 2. Jika user tidak aktif dan admin menentukan target khusus inaktif
         if ($user->status_kehadiran !== 'Aktif' && !is_null($user->target_tidak_aktif)) {
             return (float) $user->target_tidak_aktif;
         }
 
-        // 3. Jika pegawai memiliki target personal yang disetujui
         if (!is_null($user->personal_target)) {
             return (float) $user->personal_target;
         }
 
-        // 4. Jika divisi pegawai memiliki target divisi yang diatur admin
         if (!empty($user->divisi)) {
-            $divisionTargets = Division::getTargetsMap();
+            $divisionTargets ??= Division::getTargetsMap();
             if (isset($divisionTargets[$user->divisi])) {
                 return (float) $divisionTargets[$user->divisi];
             }
         }
 
-        return $target;
+        return $globalTarget;
+    }
+
+    /**
+     * Skor maksimal kumulatif untuk periode bulan tertentu.
+     */
+    public static function getMaxPossibleScoreForMonth(Carbon $date): int
+    {
+        $dailyMax = Habit::allActiveCached()
+            ->where('is_pengganti_haid', false)
+            ->sum('skor_maksimal') ?: 100;
+
+        return (int) ($dailyMax * $date->daysInMonth);
     }
 
     /**
@@ -185,13 +203,7 @@ class HabitVoucher extends Model
 
         $startOfMonth = $date->copy()->startOfMonth()->format('Y-m-d');
         $endOfMonth   = $date->copy()->endOfMonth()->format('Y-m-d');
-        $daysInMonth  = $date->daysInMonth;
-
-        // Skor maksimal harian habit aktif reguler (bukan pengganti haid)
-        $dailyMax = Habit::allActiveCached()
-            ->where('is_pengganti_haid', false)
-            ->sum('skor_maksimal') ?: 100;
-        $maxPossibleScore = (int) ($dailyMax * $daysInMonth);
+        $maxPossibleScore = self::getMaxPossibleScoreForMonth($date);
 
         // Skor habit yang diperoleh pegawai pada periode ini
         $totalScore = (int) HabitLog::where('user_id', $user->id)
@@ -276,7 +288,9 @@ class HabitVoucher extends Model
                 'description'         => $rewardDesc,
                 'reward_title'        => $rewardTitle,
                 'reward_value'        => $rewardValue,
+                'nominal_amount'      => max(0, $rewardAmount),
                 'discount_amount'     => max(0, $rewardAmount),
+                'used_amount'         => 0,
                 'target_percentage'   => $stats['target_percentage'],
                 'achieved_percentage' => $stats['achieved_percentage'],
                 'total_score'         => $stats['total_score'],

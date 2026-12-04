@@ -12,7 +12,8 @@ import { useToast } from '@/Composables/useToast';
 const props = defineProps({
     vouchers: { type: Object, required: true },
     filters: { type: Object, default: () => ({ period: 'all', status: 'all', search: '' }) },
-    stats: { type: Object, default: () => ({ total: 0, active: 0, claimed: 0, expired: 0, active_value: 0 }) },
+    stats: { type: Object, default: () => ({ total: 0, active: 0, claimed: 0, converted: 0, spent: 0, expired: 0, active_value: 0, converted_value: 0, spent_value: 0, donation_value: 0, school_receivable: 0 }) },
+    periodSummary: { type: Array, default: () => [] },
     availablePeriods: { type: Array, default: () => [] },
 });
 
@@ -75,11 +76,68 @@ const copyCode = async (code) => {
                     </template>
                 </PageHeader>
 
-                <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                    <StatCard label="Total Voucher" :value="formatNumber(stats.total)" subtext="Sesuai filter aktif" tone="primary" />
+                <div class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+                    <StatCard label="Total Terbit" :value="formatNumber(stats.total)" subtext="Sesuai filter periode" tone="primary" />
                     <StatCard label="Siap Ditukar" :value="formatNumber(stats.active)" :subtext="`Nilai ${formatRupiah(stats.active_value)}`" tone="good" />
-                    <StatCard label="Sudah Ditebus" :value="formatNumber(stats.claimed)" subtext="Sudah dipakai transaksi" tone="neutral" />
-                    <StatCard label="Kedaluwarsa" :value="formatNumber(stats.expired)" subtext="Melewati batas berlaku" :tone="stats.expired > 0 ? 'warn' : 'good'" />
+                    <StatCard label="Konversi RFID" :value="formatNumber(stats.converted)" :subtext="`Deposit non-tunai ${formatRupiah(stats.converted_value || 0)}`" tone="neutral" />
+                    <StatCard label="Dipakai Belanja" :value="formatNumber(stats.spent)" :subtext="`Terpakai ${formatRupiah(stats.spent_value || 0)}`" tone="neutral" />
+                    <StatCard label="Tagihan Bendahara Sekolah" :value="formatRupiah(stats.school_receivable || 0)" :subtext="`Termasuk Donasi Sisa ${formatRupiah(stats.donation_value || 0)}`" tone="warn" />
+                </div>
+
+                <div v-if="periodSummary.length > 0" class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                    <div class="lg:col-span-2 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+                        <div class="px-5 py-3 border-b border-slate-100 dark:border-slate-800 text-xs font-bold text-slate-700 dark:text-slate-200">
+                            Tagihan ke Bendahara Sekolah per Periode
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse text-xs">
+                                <thead>
+                                    <tr class="bg-slate-50/70 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 text-slate-500 font-bold">
+                                        <th class="px-4 py-2.5">Periode</th>
+                                        <th class="px-4 py-2.5 text-right">Terbit</th>
+                                        <th class="px-4 py-2.5 text-right">Konversi Saldo</th>
+                                        <th class="px-4 py-2.5 text-right">Dipakai Belanja</th>
+                                        <th class="px-4 py-2.5 text-right">Sisa → Donasi</th>
+                                        <th class="px-4 py-2.5 text-right">Total Tagihan Sekolah</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                                    <tr v-for="row in periodSummary" :key="row.period">
+                                        <td class="px-4 py-2 font-mono font-bold text-slate-800 dark:text-slate-100">{{ row.period }}</td>
+                                        <td class="px-4 py-2 text-right">{{ row.total }}</td>
+                                        <td class="px-4 py-2 text-right">{{ formatRupiah(row.converted_value || 0) }}</td>
+                                        <td class="px-4 py-2 text-right">{{ formatRupiah(row.spent_value || 0) }}</td>
+                                        <td class="px-4 py-2 text-right text-emerald-600 font-semibold">{{ formatRupiah(row.donation_value || 0) }}</td>
+                                        <td class="px-4 py-2 text-right font-bold text-amber-700 dark:text-amber-400">{{ formatRupiah(row.school_receivable) }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 overflow-hidden">
+                        <div class="px-5 py-3 border-b border-slate-100 dark:border-slate-800 text-xs font-bold text-emerald-700 dark:text-emerald-400">
+                            Jumlah Donasi (Sisa & Kedaluwarsa Voucher)
+                        </div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left border-collapse text-xs">
+                                <thead>
+                                    <tr class="bg-slate-50/70 dark:bg-slate-800/40 border-b border-slate-200 dark:border-slate-800 text-slate-500 font-bold">
+                                        <th class="px-4 py-2.5">Periode</th>
+                                        <th class="px-4 py-2.5 text-right">Kedaluwarsa</th>
+                                        <th class="px-4 py-2.5 text-right">Jumlah Donasi</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+                                    <tr v-for="row in periodSummary" :key="`don-${row.period}`">
+                                        <td class="px-4 py-2 font-mono font-bold text-slate-800 dark:text-slate-100">{{ row.period }}</td>
+                                        <td class="px-4 py-2 text-right text-rose-600">{{ row.expired }}</td>
+                                        <td class="px-4 py-2 text-right font-bold text-emerald-600">{{ formatRupiah(row.donation_value || 0) }}</td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
                 </div>
 
                 <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-4">

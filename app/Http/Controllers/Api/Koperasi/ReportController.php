@@ -3,23 +3,26 @@
 namespace App\Http\Controllers\Api\Koperasi;
 
 use App\Http\Controllers\Controller;
+use App\Models\CoopExpense;
 use App\Models\CoopMember;
 use App\Models\CoopProduct;
 use App\Models\CoopStockLog;
 use App\Models\CoopTransaction;
 use App\Models\User;
+use App\Services\Koperasi\CashFlowService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 
 class ReportController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, CashFlowService $cashFlowService)
     {
         $tab = $request->query('tab', 'profit_loss');
         $year = (int) $request->query('year', Carbon::today()->year);
         $month = $request->query('month', 'all');
         $startDate = $request->query('start_date', Carbon::today()->startOfMonth()->format('Y-m-d'));
         $endDate = $request->query('end_date', Carbon::today()->endOfMonth()->format('Y-m-d'));
+        $cashDate = $request->query('cash_date', Carbon::today()->format('Y-m-d'));
         $category = $request->query('category', 'all');
         $productId = $request->query('product_id', 'all');
         $logType = $request->query('log_type', 'all');
@@ -39,14 +42,67 @@ class ReportController extends Controller
             'message' => 'Laporan koperasi berhasil diambil.',
             'data' => [
                 'activeTab'       => $tab,
-                'profitLoss'      => $this->buildProfitLossData($year, $month),
+                'profitLoss'      => $cashFlowService->profitLossData($year, $month),
                 'stockHistory'    => $this->buildStockHistoryData($startDate, $endDate, $category, $productId, $logType),
                 'memberReport'    => $this->buildMemberReportData($startDate, $endDate, $customerKey),
+                'cashFlow'        => $cashFlowService->dailyCashFlow($cashDate),
+                'reconciliation'  => $cashFlowService->reconciliation(),
+                'depositDebt'     => $cashFlowService->depositAndDebtReport($startDate, $endDate),
                 'categories'      => CoopProduct::distinct()->pluck('category')->filter()->sort()->values()->all(),
                 'productsList'    => CoopProduct::orderBy('name')->get(['id', 'name', 'category']),
                 'customerOptions' => $userOptions->concat($memberOptions)->values(),
-                'filters'         => compact('tab', 'year', 'month', 'startDate', 'endDate', 'category', 'productId', 'logType', 'customerKey'),
+                'filters'         => compact('tab', 'year', 'month', 'startDate', 'endDate', 'cashDate', 'category', 'productId', 'logType', 'customerKey'),
             ],
+        ]);
+    }
+
+    public function storeExpense(Request $request)
+    {
+        $validated = $request->validate([
+            'expense_date'   => 'required|date',
+            'category'       => 'required|string|max:100',
+            'description'    => 'required|string|max:255',
+            'amount'         => 'required|numeric|min:1',
+            'payment_method' => 'required|in:cash,transfer',
+        ]);
+
+        $expense = CoopExpense::create([
+            'expense_date'   => $validated['expense_date'],
+            'category'       => $validated['category'],
+            'description'    => $validated['description'],
+            'amount'         => (float) $validated['amount'],
+            'payment_method' => $validated['payment_method'],
+            'created_by'     => auth()->id(),
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Pengeluaran operasional koperasi berhasil dicatat.',
+            'data'    => $expense,
+        ], 201);
+    }
+
+    public function closeCashier(Request $request, CashFlowService $cashFlowService)
+    {
+        $validated = $request->validate([
+            'closing_date'    => 'required|date',
+            'opening_balance' => 'required|numeric|min:0',
+            'actual_cash'     => 'required|numeric|min:0',
+            'notes'           => 'nullable|string|max:255',
+        ]);
+
+        $closing = $cashFlowService->closeCashier(
+            $validated['closing_date'],
+            (float) $validated['opening_balance'],
+            (float) $validated['actual_cash'],
+            auth()->user(),
+            $validated['notes'] ?? null
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => "Tutup kasir tanggal {$closing->closing_date->format('d M Y')} berhasil disimpan.",
+            'data'    => $closing,
         ]);
     }
 

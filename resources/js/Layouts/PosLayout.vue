@@ -107,7 +107,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-    <div class="min-h-screen bg-slate-100 text-slate-800 flex flex-col font-sans select-none antialiased">
+    <div class="min-h-screen lg:h-screen lg:overflow-hidden bg-slate-100 text-slate-800 flex flex-col font-sans select-none antialiased">
         <!-- ── Top Standalone POS Bar (Light Theme) ── -->
         <header class="h-16 bg-white border-b border-slate-200/90 px-4 sm:px-6 flex items-center justify-between flex-shrink-0 z-30 shadow-xs">
             <!-- Brand & Store Info -->
@@ -183,7 +183,7 @@ onUnmounted(() => {
         </header>
 
         <!-- ── Desktop Sidebar + Main POS Workspace ── -->
-        <div class="flex-1 flex overflow-hidden">
+        <div class="flex-1 flex overflow-hidden min-h-0">
             <aside
                 class="hidden md:flex flex-col bg-white border-r border-slate-200 flex-shrink-0 transition-all duration-200 overflow-y-auto"
                 :class="isSidebarCollapsed ? 'w-16 p-2' : 'w-56 p-3'"
@@ -282,7 +282,7 @@ onUnmounted(() => {
                 </div>
             </aside>
 
-            <main class="flex-1 overflow-hidden relative flex flex-col bg-slate-100 pb-16 md:pb-0">
+            <main class="flex-1 overflow-hidden relative flex flex-col bg-slate-100 pb-16 md:pb-0 min-h-0">
                 <slot />
             </main>
         </div>

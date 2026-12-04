@@ -4,11 +4,13 @@ namespace App\Http\Controllers\Koperasi;
 
 use App\Exports\CoopArrayReportExport;
 use App\Http\Controllers\Controller;
+use App\Models\CoopExpense;
 use App\Models\CoopMember;
 use App\Models\CoopProduct;
 use App\Models\CoopStockLog;
 use App\Models\CoopTransaction;
 use App\Models\User;
+use App\Services\Koperasi\CashFlowService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -16,21 +18,25 @@ use Maatwebsite\Excel\Facades\Excel;
 
 class ReportController extends Controller
 {
-    public function index(Request $request)
+    public function index(Request $request, CashFlowService $cashFlowService)
     {
         $tab = $request->query('tab', 'profit_loss');
         $year = (int) $request->query('year', Carbon::today()->year);
         $month = $request->query('month', 'all');
         $startDate = $request->query('start_date', Carbon::today()->startOfMonth()->format('Y-m-d'));
         $endDate = $request->query('end_date', Carbon::today()->endOfMonth()->format('Y-m-d'));
+        $cashDate = $request->query('cash_date', Carbon::today()->format('Y-m-d'));
         $category = $request->query('category', 'all');
         $productId = $request->query('product_id', 'all');
         $logType = $request->query('log_type', 'all');
         $customerKey = $request->query('customer_key', 'all');
 
-        $profitLoss = $this->buildProfitLossData($year, $month);
+        $profitLoss = $cashFlowService->profitLossData($year, $month);
         $stockHistory = $this->buildStockHistoryData($startDate, $endDate, $category, $productId, $logType, paginate: true);
         $memberReport = $this->buildMemberReportData($startDate, $endDate, $customerKey);
+        $cashFlow = $cashFlowService->dailyCashFlow($cashDate);
+        $reconciliation = $cashFlowService->reconciliation();
+        $depositDebt = $cashFlowService->depositAndDebtReport($startDate, $endDate);
 
         $categories = CoopProduct::distinct()->pluck('category')->filter()->sort()->values()->all();
         $productsList = CoopProduct::orderBy('name')->get(['id', 'name', 'category']);
@@ -49,6 +55,9 @@ class ReportController extends Controller
             'profitLoss'      => $profitLoss,
             'stockHistory'    => $stockHistory,
             'memberReport'    => $memberReport,
+            'cashFlow'        => $cashFlow,
+            'reconciliation'  => $reconciliation,
+            'depositDebt'     => $depositDebt,
             'categories'      => $categories,
             'productsList'    => $productsList,
             'customerOptions' => $userOptions->concat($memberOptions)->values(),
@@ -58,6 +67,7 @@ class ReportController extends Controller
                 'month'        => $month,
                 'start_date'   => $startDate,
                 'end_date'     => $endDate,
+                'cash_date'    => $cashDate,
                 'category'     => $category,
                 'product_id'   => $productId,
                 'log_type'     => $logType,
@@ -66,13 +76,98 @@ class ReportController extends Controller
         ]);
     }
 
-    public function exportProfitLoss(Request $request)
+    public function storeExpense(Request $request)
+    {
+        $validated = $request->validate([
+            'expense_date'   => 'required|date',
+            'category'       => 'required|string|max:100',
+            'description'    => 'required|string|max:255',
+            'amount'         => 'required|numeric|min:1',
+            'payment_method' => 'required|in:cash,transfer',
+        ]);
+
+        CoopExpense::create([
+            'expense_date'   => $validated['expense_date'],
+            'category'       => $validated['category'],
+            'description'    => $validated['description'],
+            'amount'         => (float) $validated['amount'],
+            'payment_method' => $validated['payment_method'],
+            'created_by'     => auth()->id(),
+        ]);
+
+        return redirect()->back()->with('success', 'Pengeluaran operasional koperasi berhasil dicatat.');
+    }
+
+    public function closeCashier(Request $request, CashFlowService $cashFlowService)
+    {
+        $validated = $request->validate([
+            'closing_date'    => 'required|date',
+            'opening_balance' => 'required|numeric|min:0',
+            'actual_cash'     => 'required|numeric|min:0',
+            'notes'           => 'nullable|string|max:255',
+        ]);
+
+        $closing = $cashFlowService->closeCashier(
+            $validated['closing_date'],
+            (float) $validated['opening_balance'],
+            (float) $validated['actual_cash'],
+            auth()->user(),
+            $validated['notes'] ?? null
+        );
+
+        return redirect()->back()->with('success', "Tutup kasir tanggal {$closing->closing_date->format('d M Y')} berhasil disimpan.");
+    }
+
+    public function exportCashFlow(Request $request, CashFlowService $cashFlowService)
+    {
+        $cashDate = $request->query('cash_date', Carbon::today()->format('Y-m-d'));
+        $flow = $cashFlowService->dailyCashFlow($cashDate);
+
+        $headings = ['Komponen Arus Kas', 'Kanal', 'Nominal (Rp)'];
+        $rows = collect([
+            ['Saldo Awal Kasir', 'Kas Laci', $flow['opening_balance']],
+            ['Penjualan Tunai (Net)', 'Kas Laci', $flow['cash_sales']],
+            ['Top Up Tunai', 'Kas Laci', $flow['cash_topups']],
+            ['Pelunasan BON Tunai', 'Kas Laci', $flow['cash_bon_payments']],
+            ['Refund Void Tunai', 'Kas Laci', -$flow['cash_refunds']],
+            ['Pengeluaran Tunai', 'Kas Laci', -$flow['cash_expenses']],
+            ['Kas Seharusnya di Laci', 'Kas Laci', $flow['expected_cash']],
+            ['Penjualan QRIS', 'Bank / Transfer', $flow['bank_sales']],
+            ['Top Up Transfer', 'Bank / Transfer', $flow['bank_topups']],
+            ['Pelunasan BON QRIS', 'Bank / Transfer', $flow['bank_bon_payments']],
+            ['Pengeluaran Transfer', 'Bank / Transfer', -$flow['bank_expenses']],
+            ['Arus Kas Bank Bersih', 'Bank / Transfer', $flow['net_bank_flow']],
+        ]);
+
+        return Excel::download(new CoopArrayReportExport($headings, $rows), "Laporan-Arus-Kas-Koperasi-{$cashDate}.xlsx");
+    }
+
+    public function exportDepositDebt(Request $request, CashFlowService $cashFlowService)
+    {
+        $startDate = $request->query('start_date', Carbon::today()->startOfMonth()->format('Y-m-d'));
+        $endDate = $request->query('end_date', Carbon::today()->endOfMonth()->format('Y-m-d'));
+        $data = $cashFlowService->depositAndDebtReport($startDate, $endDate);
+
+        $headings = ['Referensi', 'Pelanggan', 'Identitas', 'Metode', 'Nominal Top Up (Rp)', 'Waktu'];
+        $rows = collect($data['topups'])->map(fn ($t) => [
+            $t['reference_id'],
+            $t['customer_name'],
+            $t['customer_code'],
+            strtoupper($t['payment_method']),
+            $t['amount'],
+            $t['created_at'],
+        ]);
+
+        return Excel::download(new CoopArrayReportExport($headings, $rows), "Laporan-Deposit-Piutang-{$startDate}-sd-{$endDate}.xlsx");
+    }
+
+    public function exportProfitLoss(Request $request, CashFlowService $cashFlowService)
     {
         $year = (int) $request->query('year', Carbon::today()->year);
         $month = $request->query('month', 'all');
-        $data = $this->buildProfitLossData($year, $month);
+        $data = $cashFlowService->profitLossData($year, $month);
 
-        $headings = ['Bulan', 'Jumlah Transaksi', 'Omzet Kotor (Rp)', 'Potongan Voucher (Rp)', 'Omzet Bersih (Rp)', 'HPP / Modal (Rp)', 'Laba Kotor (Rp)', 'Selisih Opname (Rp)', 'Laba Bersih (Rp)'];
+        $headings = ['Bulan', 'Jumlah Transaksi', 'Omzet Kotor (Rp)', 'Potongan Voucher (Rp)', 'Omzet Bersih (Rp)', 'HPP / Modal (Rp)', 'Laba Kotor (Rp)', 'Selisih Opname (Rp)', 'Beban Operasional (Rp)', 'Beban Reward (Rp)', 'Laba Bersih (Rp)'];
         $rows = collect($data['rows'])->map(fn($r) => [
             $r['label'],
             $r['trx_count'],
@@ -82,6 +177,8 @@ class ReportController extends Controller
             $r['cogs'],
             $r['gross_profit'],
             $r['opname_impact'],
+            $r['operating_expenses'],
+            $r['reward_expense'],
             $r['net_profit'],
         ]);
 

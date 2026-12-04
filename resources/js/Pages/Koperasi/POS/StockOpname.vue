@@ -29,6 +29,10 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    restockLogs: {
+        type: Array,
+        default: () => [],
+    },
     categories: {
         type: Array,
         default: () => [],
@@ -76,6 +80,27 @@ const setStatusFilter = (status) => {
 // ─── Quick Inline Physical Count ───
 // Holds map of productId -> physical count string
 const physicalCounts = ref({})
+const barcodeScan = ref('')
+const barcodeScanNotice = ref('')
+
+const handleBarcodeScan = () => {
+    const code = barcodeScan.value.trim()
+    if (!code) return
+    barcodeScan.value = ''
+
+    const match = props.products.data.find(
+        p => p.barcode && p.barcode.toLowerCase() === code.toLowerCase()
+    )
+    if (match) {
+        const current = match.id in physicalCounts.value ? Number(physicalCounts.value[match.id]) : Number(match.stock)
+        physicalCounts.value[match.id] = current + 1
+        barcodeScanNotice.value = `Scan OK: ${match.name} → Hitung fisik: ${physicalCounts.value[match.id]} ${match.unit}`
+        setTimeout(() => { barcodeScanNotice.value = '' }, 3000)
+    } else {
+        filterForm.value.search = code
+        applyFilters()
+    }
+}
 
 const onPhysicalCountChange = (productId, val) => {
     if (val === '' || val === null) {
@@ -162,6 +187,16 @@ const submitAdjust = () => {
     })
 }
 
+// ─── Tab Submenu State ───
+const activeTab = ref('opname') // 'opname' | 'kulakan'
+
+const kulakanSummary = computed(() => {
+    const count = props.restockLogs.length
+    const totalQty = props.restockLogs.reduce((acc, l) => acc + Math.max(0, Number(l.difference) || 0), 0)
+    const totalCost = props.restockLogs.reduce((acc, l) => acc + (Number(l.total_cost) || 0), 0)
+    return { count, totalQty, totalCost }
+})
+
 // ─── Print Sheet ───
 const printOpnameSheet = () => {
     window.print()
@@ -230,6 +265,33 @@ const printOpnameSheet = () => {
                 </div>
             </div>
 
+            <!-- Submenu / Tab Switcher -->
+            <div class="bg-white rounded-2xl p-1.5 border border-slate-200 shadow-xs flex flex-wrap gap-1.5 text-xs print:hidden">
+                <button
+                    type="button"
+                    @click="activeTab = 'opname'"
+                    class="px-4 py-2 rounded-xl font-bold transition-colors"
+                    :class="activeTab === 'opname' ? 'bg-emerald-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'"
+                >
+                    Stok Opname &amp; Audit Fisik
+                </button>
+                <button
+                    type="button"
+                    @click="activeTab = 'kulakan'"
+                    class="px-4 py-2 rounded-xl font-bold transition-colors flex items-center gap-1.5"
+                    :class="activeTab === 'kulakan' ? 'bg-teal-600 text-white shadow-xs' : 'text-slate-600 hover:bg-slate-100'"
+                >
+                    <span>Riwayat Kulakan / Restock</span>
+                    <span
+                        class="px-1.5 py-0.5 rounded-full text-[10px] font-mono"
+                        :class="activeTab === 'kulakan' ? 'bg-white/20 text-white' : 'bg-slate-100 text-slate-600'"
+                    >
+                        {{ restockLogs.length }}
+                    </span>
+                </button>
+            </div>
+
+            <template v-if="activeTab === 'opname'">
             <!-- Print Header (Visible Only When Printing) -->
             <div class="hidden print:block text-center border-b-2 border-slate-900 pb-3 mb-4">
                 <h2 class="text-xl font-black uppercase tracking-tight">Koperasi Rabbani — SD Muhammadiyah 1 Krian</h2>
@@ -360,8 +422,33 @@ const printOpnameSheet = () => {
             <div class="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
 
                 <!-- Filter Controls (Screen Only) -->
-                <div class="p-4 border-b border-slate-200 bg-slate-50/60 flex flex-col sm:flex-row gap-3 items-center justify-between print:hidden">
-                    <div class="flex flex-1 flex-col sm:flex-row gap-2.5 w-full">
+                <div class="p-4 border-b border-slate-200 bg-slate-50/60 space-y-2.5 print:hidden">
+                    <div class="flex flex-col sm:flex-row gap-2 items-center">
+                        <div class="relative flex-1 w-full">
+                            <input
+                                type="text"
+                                v-model="barcodeScan"
+                                @keydown.enter.prevent="handleBarcodeScan"
+                                autocomplete="off"
+                                placeholder="Scan Barcode Barang untuk tambah hitung fisik (+1) atau cari otomatis (Enter)..."
+                                class="w-full pl-9 pr-20 py-2 text-xs rounded-xl border border-emerald-500/60 bg-white text-slate-800 placeholder-slate-400 focus:outline-none focus:border-emerald-600 focus:ring-2 focus:ring-emerald-500/20 font-mono"
+                            />
+                            <svg class="w-4 h-4 text-emerald-600 absolute left-3 top-2.5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v1m6 11h2m-6 0h-2v4m0-11v3m0 0h.01M12 12h4.01M16 20h4M4 12h4m12 0h.01M5 8h2a1 1 0 001-1V5a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1zm12 0h2a1 1 0 001-1V5a1 1 0 00-1-1h-2a1 1 0 00-1 1v2a1 1 0 001 1zM5 20h2a1 1 0 001-1v-2a1 1 0 00-1-1H5a1 1 0 00-1 1v2a1 1 0 001 1z" /></svg>
+                            <button
+                                type="button"
+                                @click="handleBarcodeScan"
+                                class="absolute inset-y-1 right-1 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold"
+                            >
+                                Scan
+                            </button>
+                        </div>
+                        <span v-if="barcodeScanNotice" class="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl whitespace-nowrap">
+                            {{ barcodeScanNotice }}
+                        </span>
+                    </div>
+
+                    <div class="flex flex-col sm:flex-row gap-3 items-center justify-between">
+                        <div class="flex flex-1 flex-col sm:flex-row gap-2.5 w-full">
                         <!-- Search Name / Barcode -->
                         <div class="relative flex-1">
                             <input
@@ -416,6 +503,7 @@ const printOpnameSheet = () => {
                     >
                         Filter
                     </button>
+                    </div>
                 </div>
 
                 <!-- Table -->
@@ -555,67 +643,80 @@ const printOpnameSheet = () => {
                 </div>
             </div>
 
+            </template>
+
             <!-- ══════════════════════════════════════════════════════════
-                 5. RECENT STOCK ADJUSTMENT LOGS (AUDIT TRAIL)
+                 SUBMENU TAB 2: RIWAYAT KULAKAN / RESTOCK BARANG
                  ══════════════════════════════════════════════════════════ -->
-            <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs space-y-3 print:hidden">
-                <div class="flex items-center justify-between">
-                    <div>
-                        <h3 class="text-xs font-black uppercase text-slate-800 tracking-wider flex items-center gap-1.5">
-                            <svg class="w-4 h-4 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>
-                            <span>Riwayat Penyesuaian Stok Terakhir (Audit Trail)</span>
-                        </h3>
-                        <p class="text-[11px] text-slate-400">Catatan perubahan stok fisik, barang rusak/hilang, dan hasil opname kasir</p>
+            <template v-else-if="activeTab === 'kulakan'">
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
+                        <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wider">Transaksi Kulakan Terbaru</p>
+                        <p class="text-2xl font-black text-slate-900 mt-1">{{ formatNumber(kulakanSummary.count) }}</p>
+                    </div>
+                    <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
+                        <p class="text-[11px] font-bold text-teal-700 uppercase tracking-wider">Total Qty Masuk</p>
+                        <p class="text-2xl font-black text-teal-700 mt-1">+{{ formatNumber(kulakanSummary.totalQty) }} Unit</p>
+                    </div>
+                    <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-xs">
+                        <p class="text-[11px] font-bold text-emerald-700 uppercase tracking-wider">Estimasi Total Modal Kulakan</p>
+                        <p class="text-2xl font-black text-emerald-700 mt-1">{{ formatRupiah(kulakanSummary.totalCost) }}</p>
                     </div>
                 </div>
 
-                <div v-if="recentLogs.length > 0" class="overflow-x-auto">
-                    <table class="w-full text-left text-xs text-slate-600">
-                        <thead class="bg-slate-50 text-slate-500 uppercase font-bold text-[10px] tracking-wider border-b border-slate-200">
-                            <tr>
-                                <th class="px-3.5 py-2.5">Waktu</th>
-                                <th class="px-3.5 py-2.5">Nama Produk</th>
-                                <th class="px-3.5 py-2.5">Jenis Penyesuaian</th>
-                                <th class="px-3.5 py-2.5 text-center">Stok Sebelum</th>
-                                <th class="px-3.5 py-2.5 text-center">Stok Baru</th>
-                                <th class="px-3.5 py-2.5 text-center">Selisih</th>
-                                <th class="px-3.5 py-2.5">Petugas</th>
-                                <th class="px-3.5 py-2.5">Catatan</th>
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-slate-100 font-medium">
-                            <tr v-for="log in recentLogs" :key="log.id" class="hover:bg-slate-50/70">
-                                <td class="px-3.5 py-2 font-mono text-[11px] text-slate-400">{{ log.created_at }}</td>
-                                <td class="px-3.5 py-2 font-bold text-slate-800">{{ log.product_name }}</td>
-                                <td class="px-3.5 py-2">
-                                    <span
-                                        class="px-2 py-0.5 rounded text-[10px] font-bold uppercase"
-                                        :class="{
-                                            'bg-emerald-50 text-emerald-700 border border-emerald-200': log.type === 'opname',
-                                            'bg-rose-50 text-rose-700 border border-rose-200': log.type === 'damage' || log.type === 'expired',
-                                            'bg-teal-50 text-teal-700 border border-teal-200': log.type === 'restock',
-                                            'bg-slate-100 text-slate-700 border border-slate-200': log.type === 'correction' || log.type === 'other',
-                                        }"
-                                    >
-                                        {{ log.type }}
-                                    </span>
-                                </td>
-                                <td class="px-3.5 py-2 text-center font-mono">{{ log.stock_before }}</td>
-                                <td class="px-3.5 py-2 text-center font-mono font-bold text-slate-900">{{ log.stock_after }}</td>
-                                <td class="px-3.5 py-2 text-center font-mono font-bold" :class="log.difference < 0 ? 'text-rose-600' : 'text-emerald-600'">
-                                    {{ log.difference > 0 ? `+${log.difference}` : log.difference }}
-                                </td>
-                                <td class="px-3.5 py-2 text-slate-700">{{ log.staff_name }}</td>
-                                <td class="px-3.5 py-2 text-slate-500 text-[11px] italic">{{ log.notes || '-' }}</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
+                <div class="bg-white rounded-2xl p-4 sm:p-5 border border-slate-200 shadow-xs space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <h3 class="text-xs font-black uppercase text-teal-800 tracking-wider flex items-center gap-1.5">
+                                <svg class="w-4 h-4 text-teal-600" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" /></svg>
+                                <span>Riwayat Kulakan / Restock Barang</span>
+                            </h3>
+                            <p class="text-[11px] text-slate-400">Catatan penambahan stok masuk (kulakan) beserta estimasi nilai modal</p>
+                        </div>
+                        <Link
+                            :href="route('koperasi.reports', { tab: 'stock_history', log_type: 'restock' })"
+                            class="px-3 py-1.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-700 border border-teal-200 text-xs font-bold transition-colors"
+                        >
+                            Lihat Semua &amp; Export di Laporan &rarr;
+                        </Link>
+                    </div>
 
-                <div v-else class="text-center py-6 text-slate-400 text-xs">
-                    Belum ada riwayat penyesuaian stok.
+                    <div v-if="restockLogs.length > 0" class="overflow-x-auto">
+                        <table class="w-full text-left text-xs text-slate-600">
+                            <thead class="bg-teal-50/60 text-teal-800 uppercase font-bold text-[10px] tracking-wider border-b border-teal-100">
+                                <tr>
+                                    <th class="px-3.5 py-2.5">Waktu</th>
+                                    <th class="px-3.5 py-2.5">Nama Produk</th>
+                                    <th class="px-3.5 py-2.5 text-center">Stok Awal</th>
+                                    <th class="px-3.5 py-2.5 text-center">Qty Kulakan</th>
+                                    <th class="px-3.5 py-2.5 text-center">Stok Akhir</th>
+                                    <th class="px-3.5 py-2.5 text-right">Estimasi Modal</th>
+                                    <th class="px-3.5 py-2.5">Petugas</th>
+                                    <th class="px-3.5 py-2.5">Catatan</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-100 font-medium">
+                                <tr v-for="log in restockLogs" :key="`restock-${log.id}`" class="hover:bg-slate-50/70">
+                                    <td class="px-3.5 py-2 font-mono text-[11px] text-slate-400">{{ log.created_at }}</td>
+                                    <td class="px-3.5 py-2 font-bold text-slate-800">{{ log.product_name }}</td>
+                                    <td class="px-3.5 py-2 text-center font-mono">{{ log.stock_before }}</td>
+                                    <td class="px-3.5 py-2 text-center font-mono font-bold text-teal-700">
+                                        +{{ log.difference }} {{ log.unit }}
+                                    </td>
+                                    <td class="px-3.5 py-2 text-center font-mono font-bold text-slate-900">{{ log.stock_after }}</td>
+                                    <td class="px-3.5 py-2 text-right font-mono font-bold text-slate-800">{{ formatRupiah(log.total_cost) }}</td>
+                                    <td class="px-3.5 py-2 text-slate-700">{{ log.staff_name }}</td>
+                                    <td class="px-3.5 py-2 text-slate-500 text-[11px] italic">{{ log.notes || '-' }}</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+
+                    <div v-else class="text-center py-10 text-slate-400 text-xs">
+                        Belum ada riwayat kulakan / restock.
+                    </div>
                 </div>
-            </div>
+            </template>
 
         </div>
 

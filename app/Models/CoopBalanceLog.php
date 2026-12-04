@@ -14,6 +14,7 @@ class CoopBalanceLog extends Model
         'user_id',
         'member_id',
         'type',
+        'payment_method',
         'amount',
         'balance_before',
         'balance_after',

@@ -183,9 +183,13 @@ Route::middleware('api.token')->group(function () {
         Route::post('/bon/pay-bulk', [\App\Http\Controllers\Api\Koperasi\MemberBonController::class, 'payBulkBon']);
 
         Route::get('/reports', [\App\Http\Controllers\Api\Koperasi\ReportController::class, 'index']);
+        Route::post('/reports/expenses', [\App\Http\Controllers\Api\Koperasi\ReportController::class, 'storeExpense']);
+        Route::post('/reports/close-cashier', [\App\Http\Controllers\Api\Koperasi\ReportController::class, 'closeCashier']);
         Route::get('/reports/export/profit-loss', [\App\Http\Controllers\Koperasi\ReportController::class, 'exportProfitLoss']);
         Route::get('/reports/export/stock-history', [\App\Http\Controllers\Koperasi\ReportController::class, 'exportStockHistory']);
         Route::get('/reports/export/member-transactions', [\App\Http\Controllers\Koperasi\ReportController::class, 'exportMemberTransactions']);
+        Route::get('/reports/export/cash-flow', [\App\Http\Controllers\Koperasi\ReportController::class, 'exportCashFlow']);
+        Route::get('/reports/export/deposit-debt', [\App\Http\Controllers\Koperasi\ReportController::class, 'exportDepositDebt']);
 
         Route::get('/settings', [\App\Http\Controllers\Api\Koperasi\PosController::class, 'settings']);
         Route::post('/settings', [\App\Http\Controllers\Api\Koperasi\PosController::class, 'updateSettings']);

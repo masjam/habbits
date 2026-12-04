@@ -178,7 +178,18 @@ class KoperasiPosTest extends TestCase
             'discount_amount'     => 50000,
         ]);
 
-        $response = $this->actingAs($this->koperasiUser)->post(route('koperasi.pos.cancel', $voucher->id));
+        $trx = \App\Models\CoopTransaction::create([
+            'transaction_code' => 'POS-KOP-202611-TEST',
+            'cashier_id'       => $this->koperasiUser->id,
+            'user_id'          => $this->regularUser->id,
+            'voucher_id'       => $voucher->id,
+            'payment_method'   => 'voucher',
+            'total_amount'     => 50000,
+            'voucher_amount'   => 50000,
+            'items'            => [['id' => null, 'name' => 'Penukaran Voucher', 'qty' => 1, 'price' => 50000, 'subtotal' => 50000]],
+        ]);
+
+        $response = $this->actingAs($this->koperasiUser)->post(route('koperasi.pos.cancel', $trx->id));
 
         $response->assertSessionHas('success');
 
@@ -220,10 +231,32 @@ class KoperasiPosTest extends TestCase
         // Berikan saldo awal RFID ke pegawai
         $this->regularUser->update(['coop_balance' => 100000]);
 
+        $product = \App\Models\CoopProduct::create([
+            'name'       => 'Buku Tulis SiDU',
+            'barcode'    => '89912345001',
+            'category'   => 'ATK & Buku',
+            'price'      => 5000,
+            'cost_price' => 3500,
+            'stock'      => 10,
+            'unit'       => 'Pcs',
+            'is_active'  => true,
+        ]);
+
+        $product2 = \App\Models\CoopProduct::create([
+            'name'       => 'Kopi Good Day',
+            'barcode'    => '89912345002',
+            'category'   => 'Minuman',
+            'price'      => 7000,
+            'cost_price' => 5000,
+            'stock'      => 10,
+            'unit'       => 'Pcs',
+            'is_active'  => true,
+        ]);
+
         $response = $this->actingAs($this->koperasiUser)->post(route('koperasi.pos.checkout'), [
             'items' => [
-                ['name' => 'Buku Tulis SiDU', 'price' => 5000, 'qty' => 3, 'subtotal' => 15000],
-                ['name' => 'Kopi Good Day', 'price' => 7000, 'qty' => 1, 'subtotal' => 7000],
+                ['id' => $product->id, 'name' => 'Buku Tulis SiDU', 'price' => 5000, 'qty' => 3, 'subtotal' => 15000],
+                ['id' => $product2->id, 'name' => 'Kopi Good Day', 'price' => 7000, 'qty' => 1, 'subtotal' => 7000],
             ],
             'total_amount'   => 22000,
             'payment_method' => 'rfid_card',
